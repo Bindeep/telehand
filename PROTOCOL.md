@@ -84,6 +84,10 @@ actions as the phone. Everything below rides on the same WebSocket, as JSON text
   - `{"k":"step","tool":"click","text":"Clicked the Send button"}` one action Claude took. `tool` is one of `screenshot`, `click`, `move`, `drag`, `scroll`, `type`, `key`, `open`, `apps`, `wait`, `display`, `bash`, `read`, `web`, `other`. Meant to be shown small, as an activity line.
   - `{"k":"ask","id":"q1","kind":"approve","title":"Run this terminal command?","detail":"ls -la ~/Desktop"}` Claude needs an Allow or Deny. With `"kind":"question"` it is a question: `title` is the question, `options` (optional list of strings) are suggested answers, and free text is also allowed.
   - `{"k":"asked","id":"q1","answer":"Allowed"}` that ask has been answered (by any phone). `answer` is `Allowed`, `Denied`, the chosen option, or the typed text.
+    When approvals are switched off (see Claude settings), nothing is asked. The Mac then sends only
+    `{"k":"asked","id":"auto-…","title":"Run this terminal command?","detail":"<the command or file>","answer":"Not asked"}`,
+    with no `ask` before it, as a note of what ran unasked. Switching approvals off or on is noted the same way:
+    `{"k":"asked","id":"approve-…","title":"Ask before commands and file changes","answer":"Switched off"}` (or `"Switched on"`).
   - `{"k":"state","state":"working"}` the state changed. `state` is `idle`, `working` (Claude is busy), `asking` (waiting for an answer) or `error`. Optional `text` gives a short note.
   - `{"k":"done","secs":14}` the run finished after that many seconds.
   - `{"k":"error","text":"Claude is not signed in on the Mac"}` something went wrong; the run is over.
@@ -128,13 +132,31 @@ upload is left free for Claude.
 
 ### Claude settings
 
-- Phone to Mac: `{"t":"ai","op":"config","model":"claude-sonnet-5-5","effort":"low"}`. Either field may be left out.
-  It applies from the next instruction; a run that is already going keeps its settings.
-- Mac to phone: `{"t":"ai","ev":{"k":"config","model":"claude-sonnet-5-5","effort":"low","models":[...],"efforts":[...],"auth":"claude"}}`
+- Phone to Mac: `{"t":"ai","op":"config","model":"claude-sonnet-5-5","effort":"low","approve":"ask"}`. Any field may be left out.
+  `model` and `effort` apply from the next instruction; a run that is already going keeps them.
+  `approve: "ask"` applies at once, in the middle of a run too; `approve: "auto"` applies from the next instruction.
+- Mac to phone: `{"t":"ai","ev":{"k":"config","model":"claude-sonnet-5-5","effort":"low","approve":"ask","models":[...],"efforts":[...],"auth":"claude"}}`
   whenever the settings change (from any phone), and `aiHistory` carries the same object as `"config"`.
   - `models` is the list to offer, in order: `[{"id":"claude-haiku-5-5","name":"Fastest","note":"Haiku 5.5"},{"id":"claude-sonnet-5-5","name":"Balanced","note":"Sonnet 5.5"},{"id":"claude-opus-5-5","name":"Smartest","note":"Opus 5.5"}]`
   - `efforts` likewise: `[{"id":"low","name":"Quick"},{"id":"medium","name":"Normal"},{"id":"high","name":"Careful"}]`
   - `auth` says which sign-in Claude runs on: `"claude"` (the Mac's Claude Code sign-in) or `"api-key"`
     (a key stored on the Mac with `scripts/set-api-key.sh`). It is chosen on the Mac, so the phone only
     shows it. A helper that does not send it is an older one; the phone then shows nothing.
+  - `approve` is `"ask"` (the default: terminal commands, file changes and the like wait for Allow) or
+    `"auto"` (the person switched that off, and they run without asking). What is refused outright
+    stays refused either way. A helper that does not send it is an older one, which always asks.
+    The Mac accepts `"auto"` only from a page it can confirm is on another device, never from one
+    open in a browser on the Mac itself: there the sender could be Claude working that browser.
+    "Another device" means the connection's own address is not one of the Mac's, or the connection
+    was made by Tailscale's program and the last `X-Forwarded-For` entry is not one of the Mac's
+    addresses. A page that fails this gets the unchanged settings back with `"refused":"approve"`
+    added, sent to it alone. The same setting can be changed in the helper's menu on the Mac.
+
+### A page on the Mac itself
+
+- Mac to page: `{"t":"local"}`, once, right after `hello`, when the page is open in a browser on the
+  Mac itself. From such a page the Mac ignores the input messages (`move`, `moveBy`, `down`, `up`,
+  `click`, `scroll`, `text`, `key`, `mod`), `activate`, `clipSet`, an `answer` with `"allow":true`,
+  and `"approve":"auto"`. Everything else works, so it can watch, chat, answer questions and Deny.
+  A helper started with `--print-code` (a test copy) does not send it and ignores nothing.
   - `config` events are settings, not chat: they are not part of `aiHistory.events`.

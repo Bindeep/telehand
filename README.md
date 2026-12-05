@@ -27,7 +27,8 @@ in an iPhone-sized window, the last one in Chrome on an Android emulator.</sub>
 | --- | --- |
 | **Chat with Claude** | Type or speak an instruction, such as "open Slack and tell me what I missed". Claude looks at the screen, clicks and types, and tells you what it did. |
 | **Watch it work** | A live picture of the Mac sits above the chat, with a caption of the step Claude is on. Stop it at any moment, or take over yourself. |
-| **Asks before risky steps** | Terminal commands, file changes and a few other things wait for your Allow on the phone. |
+| **Asks before risky steps** | Terminal commands, file changes and a few other things wait for your Allow on the phone. You can switch that off; read [SECURITY.md](SECURITY.md) first. |
+| **Stop from anywhere** | A Stop button in the chat, on the live picture and in the Screen view, and a floating Stop Claude button on the Mac's own screen while Claude works. |
 | **Direct control** | The Mac's screen with pinch to zoom, trackpad and touch modes, the phone keyboard plus a row of Mac keys, and a list of open apps. |
 | **Voice both ways** | Speech is turned into text on the Mac itself in about half a second. Replies can be read aloud. |
 | **From anywhere** | Any Wi-Fi or mobile data, through Tailscale, without opening your Mac to the internet. |
@@ -72,6 +73,8 @@ are real, but they are not complete:
 
 - Clicking and typing in ordinary apps is **not** gated. Claude is instructed to ask before
   sending messages, deleting or paying, but that is an instruction, not a lock.
+- Telehand's own files are ordinary files that Claude could change through Finder or a text
+  editor. Nothing checks them before they are used.
 - Text on the screen (a web page, an email) can try to steer the model.
 - Screenshots of your Mac are sent to Anthropic during a task; that is how the model sees.
 

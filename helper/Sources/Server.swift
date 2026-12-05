@@ -22,6 +22,34 @@ func log(_ s: String) {
     try? logFile?.write(contentsOf: data)
 }
 
+/// One spelling for each address, so that two ways of writing the same one compare equal: no
+/// interface name ("%en0"), no IPv4-inside-IPv6 wrapping, and the system's own way of printing it.
+/// Text that is not an address comes back in lower case, unchanged otherwise.
+func plainAddress(_ text: String) -> String {
+    var a = text.lowercased()
+    if let pct = a.firstIndex(of: "%") { a = String(a[..<pct]) }
+    if a.hasPrefix("["), a.hasSuffix("]") { a = String(a.dropFirst().dropLast()) }
+    var v4 = in_addr(), v6 = in6_addr()
+    if inet_pton(AF_INET, a, &v4) == 1 {
+        var out = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+        return inet_ntop(AF_INET, &v4, &out, socklen_t(out.count)) != nil ? String(cString: out) : a
+    }
+    if inet_pton(AF_INET6, a, &v6) == 1 {
+        // An IPv4 address carried inside an IPv6 one (::ffff:a.b.c.d) is that IPv4 address.
+        let b = withUnsafeBytes(of: &v6) { Array($0) }
+        if b[0..<10].allSatisfy({ $0 == 0 }), b[10] == 0xff, b[11] == 0xff { return "\(b[12]).\(b[13]).\(b[14]).\(b[15])" }
+        var out = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+        return inet_ntop(AF_INET6, &v6, &out, socklen_t(out.count)) != nil ? String(cString: out) : a
+    }
+    return a
+}
+
+/// True when the text really is an IPv4 or IPv6 address.
+func isAddress(_ text: String) -> Bool {
+    var v4 = in_addr(), v6 = in6_addr()
+    return inet_pton(AF_INET, text, &v4) == 1 || inet_pton(AF_INET6, text, &v6) == 1
+}
+
 struct HTTPRequest {
     var method = ""
     var path = ""
@@ -48,6 +76,24 @@ final class Connection {
     var onBytes: (() -> Void)?
 
     init(_ conn: NWConnection) { self.conn = conn }
+
+    /// The address at the other end, as plain text ("127.0.0.1", "192.168.1.20", "fe80::1"), or nil
+    /// when it cannot be told.
+    var peerAddress: String? {
+        guard case let .hostPort(host, _) = conn.endpoint else { return nil }
+        switch host {
+        case .ipv4(let a): return plainAddress("\(a)")
+        case .ipv6(let a): return plainAddress("\(a)")
+        case .name(let n, _): return plainAddress(n)
+        @unknown default: return nil
+        }
+    }
+
+    /// The port the other end connected from, or nil when it cannot be told.
+    var peerPort: UInt16? {
+        guard case let .hostPort(_, port) = conn.endpoint else { return nil }
+        return port.rawValue
+    }
 
     func start() {
         conn.stateUpdateHandler = { [weak self] state in

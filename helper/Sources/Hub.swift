@@ -81,8 +81,14 @@ final class Client {
     var waitingForKey = true
     var needsRefresh = false
     var lastSeen = ProcessInfo.processInfo.systemUptime
+    /// The page runs in a browser on this Mac itself, where Claude could be the one clicking.
+    let onThisMac: Bool
+    /// Such a page may watch and chat, but not work the mouse and keyboard, set the clipboard,
+    /// switch apps or tap Allow: all of those would let Claude approve or do things for itself.
+    /// A copy started by hand with --print-code is a test copy, and trusts its own Mac.
+    var limited: Bool { onThisMac && !Hub.trustsLocalPages }
 
-    init(_ conn: Connection) { self.conn = conn }
+    init(_ conn: Connection, onThisMac: Bool) { self.conn = conn; self.onThisMac = onThisMac }
 
     func send(_ obj: [String: Any]) {
         guard let d = try? JSONSerialization.data(withJSONObject: obj), let s = String(data: d, encoding: .utf8) else { return }
@@ -93,6 +99,7 @@ final class Client {
 /// Connects phones to the screen film and to the mouse and keyboard. Lives on netQ.
 final class Hub {
     static let shared = Hub()
+    static let trustsLocalPages = CommandLine.arguments.contains("--print-code")
 
     private var clients: [ObjectIdentifier: Client] = [:]
     private var displayID = CGMainDisplayID()
@@ -117,8 +124,8 @@ final class Hub {
 
     // MARK: Phones coming and going
 
-    func attach(_ conn: Connection, server: Server) {
-        let client = Client(conn)
+    func attach(_ conn: Connection, server: Server, onThisMac: Bool) {
+        let client = Client(conn, onThisMac: onThisMac)
         let id = ObjectIdentifier(conn)
         clients[id] = client
         // A phone in the middle of sending a long voice recording is alive, even though no whole message has arrived yet.
@@ -131,6 +138,7 @@ final class Hub {
         Power.wakeDisplay()
         Power.keepDisplayOn(true)
         client.send(hello())
+        if client.limited { client.send(["t": "local"]) }   // tells the page why control and Allow do nothing there
         startTimer()
         onClientsChanged?(clients.count)
         log("phone connected (\(clients.count) now)")
@@ -423,6 +431,7 @@ final class Hub {
             }
 
         case "move", "moveBy", "down", "up", "click", "scroll", "text", "key", "mod":
+            guard !client.limited else { return }
             guard needInput(client), let d = currentDisplay() else { return }
             if t == "down" || (t == "mod" && (msg["down"] as? Bool) == true) { holder = id }
             performInput(t, msg, d)
@@ -449,6 +458,7 @@ final class Hub {
             sendApps(to: client, after: 0)
 
         case "activate":
+            guard !client.limited else { return }
             if let pid = num(msg["pid"]) {
                 DispatchQueue.main.async { Apps.activate(pid: Int(pid)) }
                 sendApps(to: client, after: 0.5)
@@ -461,6 +471,7 @@ final class Hub {
             }
 
         case "clipSet":
+            guard !client.limited else { return }
             if let s = msg["s"] as? String { DispatchQueue.main.async { Apps.setClipboard(s) } }
 
         default:
@@ -567,6 +578,11 @@ final class Hub {
         guard Input.allowed else { done("Accessibility is switched off for \(Identity.name) on the Mac, so it cannot click or type"); return }
         guard let t = msg["t"] as? String, ["move", "down", "up", "click", "scroll", "text", "key"].contains(t), let d = currentDisplay() else {
             done("that action is not supported"); return
+        }
+        // The person's Stop button floats over the screen and swallows Claude's clicks. Say so, or
+        // Claude would believe a click that went nowhere.
+        if ["down", "click"].contains(t), let p = point(msg, d), StopPanel.covers(p) {
+            done("nothing was clicked: the person's floating Stop Claude button is at that spot. Do not try to move it. Reach the thing another way (a keyboard shortcut, or scroll or move the window), or ask the person with ask_user to drag the button aside"); return
         }
         Input.queue.async {
             // Never fight the person for the Mac: if they touched the keyboard or mouse a moment ago, hold off.

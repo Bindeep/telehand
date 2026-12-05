@@ -17,6 +17,12 @@ button on this repository (Security tab), so it can be fixed before it is public
   **Pair a phone…** on the Mac; the code works once, for five minutes, and the window closes after
   five wrong tries.
 - After pairing, the phone holds a long random token. The Mac stores only a hash of it.
+- **Pair a phone…** and the Wi-Fi option only open for the Mac's real mouse, trackpad or keyboard.
+  A click that Claude makes, or one relayed from a phone, does not open them.
+- **A page opened in a browser on the Mac itself is not a phone.** Claude can work a browser, so
+  such a page may watch and chat but cannot tap Allow, work the mouse and keyboard, set the
+  clipboard, switch apps, or switch approvals off. (A test copy started by hand with
+  `--print-code` trusts its own Mac.)
 - There is an option to allow phones on the same Wi-Fi without Tailscale. It is not encrypted and
   is off by default. Leave it off unless you know why you need it.
 
@@ -29,6 +35,65 @@ Every action Claude asks for is checked on the Mac before it happens.
 | **Runs straight away** | Looking at the screen, clicking, typing, scrolling, opening ordinary apps, searching the web, reading files in its own empty work folder. |
 | **Waits for you to tap Allow** | Terminal commands. Typing into a terminal app. Creating or changing files. Reading your own files. Opening a web address directly. Anything inside System Settings, Passwords, Keychain Access, Script Editor, Automator, Shortcuts, Console or Disk Utility. |
 | **Refused** | Changing Telehand's own files. Commands too long to show in full on the phone. |
+
+### Switching the Allow step off
+
+**More → Claude → Ask before commands and file changes** is on unless you switch it off. Off means
+everything in the "waits for you to tap Allow" row runs straight away: terminal commands, creating
+and changing files, reading your own files, opening web addresses, and acting inside System
+Settings, Passwords and the other system apps.
+
+How it can be switched off, and by whom:
+
+- **From a phone.** The Mac accepts it only when it can confirm the request came from another
+  device. Over Wi-Fi that is the sender's address. Through Tailscale it is the sender Tailscale
+  names, and that is believed only when the connection was made by Tailscale's own program (the
+  daemon in a system or Homebrew folder, or an app part carrying Tailscale's signature).
+- **At the Mac**, with **Ask before commands and file changes** in the menu bar menu. It only
+  obeys the Mac's real mouse, trackpad or keyboard.
+- A page in a browser on the Mac itself can do neither. If the Mac cannot confirm that a request
+  came from a phone, it refuses, and the menu is the way. This always happens when Tailscale runs
+  as the system rather than as you, because the Mac cannot look at that program.
+- Claude is given no way to switch it off, and is told not to try. See the limits below.
+- Switching it back on is allowed from anywhere, and takes effect at once, in the middle of a task
+  too. Switching it off takes effect from your next instruction, though the phone shows it at once.
+
+What still protects you while it is off:
+
+- **Commands that name Telehand's own things, or climb out of a folder with `..`, still ask.**
+  That covers its folder, its app, its settings and its login items. This is a speed bump, not a
+  wall: a command can reach a file without spelling out its name.
+- **What ran unasked is written down** in three places: the chat ("Not asked", with the command or
+  file under it when you tap the line), the agent's log, and
+  `~/Library/Application Support/Telehand/ran-without-asking.log`, which New chat does not clear.
+  The chat keeps only its last 400 lines and long file contents are cut short there; the log file
+  has the whole text. Switching the setting off or on is written into the chat too.
+- The phone shows "not asking" above the message box while it is off.
+- Claude is told at the start of each such instruction that nobody is checking, and to ask you
+  before destructive commands. That is an instruction to the model, not a lock.
+
+What you give up, plainly:
+
+- Nobody sees a command before it runs. A web page, email or file that Claude reads could talk it
+  into running something harmful, and a command is usually finished before you could press Stop.
+- Your files can be read and sent somewhere without a "command" ever appearing, because reading a
+  file and opening a web address no longer ask either.
+- One command can change Telehand itself, including the guards on this page, and can change
+  anything else you can change: login items, shell settings, keys. After a task you do not trust,
+  switch asking back on, run `./install.sh` again to put Telehand's own files back, and use
+  **Forget this Mac** on each phone, then pair again. That repairs Telehand; it does not undo
+  whatever else the command did.
+- It stays off, for every paired phone, until someone switches it back on. It survives restarts.
+
+### Stopping Claude
+
+A task can be stopped at any moment, from the phone (the Stop button in the chat, on the live
+picture and in the Screen view) or at the Mac (a small Stop Claude button that floats on the Mac's
+screen while Claude works, and Stop Claude in the menu bar menu). The floating button only obeys
+the Mac's real mouse or trackpad: clicks and drags made by Claude or relayed from a phone do
+nothing to it, and Claude is told when one of its clicks landed there. If Claude does not stop
+within about twelve seconds of a Stop, from the phone or the Mac, the helper ends it. The menu's
+Stop Claude has no such guard, so Claude could choose it; that only stops Claude.
 
 Other guards:
 
@@ -53,6 +118,14 @@ Be clear-eyed about these.
   text written to look like instructions. Claude is told that only you give instructions, and the
   approval step limits the damage, but treat this as a real risk. Do not point it at content you
   do not trust while it has access to things that matter.
+- **Telehand's own files are ordinary files.** The phone page, the agent's code and the list of
+  paired phones sit in `~/Library/Application Support/Telehand`. The "Refused" row above stops
+  Claude's file tools from changing them, and commands that name them ask even when asking is off.
+  But nothing stops Claude from changing them through an ordinary app, for example by dragging a
+  file over one in Finder or editing one in a text editor, and nothing checks them before they are
+  used. A changed phone page or agent could then do anything, including tap Allow for itself. This
+  is the weakest point of the design and is not fixed. Watching what Claude does, and stopping it
+  when it opens Finder or an editor for no reason, is the guard today.
 - **The terminal guard works by app name.** A terminal inside another app, such as an editor's
   built-in terminal, is not recognised, so Claude could type commands there without a card.
 - **Screenshots go to the model provider.** For Claude to see the screen, pictures of it are sent

@@ -10,6 +10,7 @@
 // Stream: every "start" (with its quality and fps) and every "stop" is in /_log, in order; /_log?stream=1 gives just those.
 // Claude settings: "config" in aiHistory and as events; /_ai?noconfig=1 leaves it out, like an older helper.
 // /_ai?auth=api-key or =claude sets which sign-in it reports; =none reports neither.
+// /_ai?local=1 makes it refuse to switch approvals off, as the real helper does for a page open on the Mac itself.
 // Staying paired: pairing sets a cookie; /api/check and /ws accept it without a token; /api/forget clears it.
 import { readdirSync, readFileSync, existsSync } from "fs";
 import { join, normalize, extname } from "path";
@@ -112,8 +113,9 @@ const aiQueue: string[] = [];
 const aiWaiting = new Map<string, (a: any) => void>();
 const aiCursor = { x: 0.5, y: 0.5 };
 // Claude settings (PROTOCOL.md): which model and how hard it thinks. /_ai?noconfig=1 behaves like an older helper.
+let aiLocal = false; // /_ai?local=1: behave as if the page were open on the Mac itself
 const aiConfig = {
-  model: "claude-opus-5-5", effort: "medium",
+  model: "claude-opus-5-5", effort: "medium", approve: "ask", // "auto": approvals switched off, nothing waits for Allow
   models: [{ id: "claude-haiku-5-5", name: "Fastest", note: "Haiku 5.5" }, { id: "claude-sonnet-5-5", name: "Balanced", note: "Sonnet 5.5" }, { id: "claude-opus-5-5", name: "Smartest", note: "Opus 5.5" }],
   efforts: [{ id: "low", name: "Quick" }, { id: "medium", name: "Normal" }, { id: "high", name: "Careful" }],
   auth: "claude" as string | undefined,   // /_ai?auth=api-key, =claude, or =none for a helper that does not say
@@ -189,10 +191,17 @@ async function aiPlay(text: string) {
   }
   await aiSleep(500); if (!live()) return;
   aiEmit({ k: "text", text: "To check the project I need to run a command in Terminal." });
-  const a1 = await aiAsk({ kind: "approve", title: "Run this terminal command?", detail: LONG_COMMAND });
-  if (!live()) return;
-  aiEmit({ k: "asked", id: a1.id, answer: a1.allow ? "Allowed" : "Denied" });
-  aiEmit({ k: "state", state: "working" });
+  let a1: any;
+  if (aiConfig.approve === "auto") {
+    // Approvals are switched off: nothing waits, and the chat only notes what ran unasked.
+    a1 = { allow: true };
+    aiEmit({ k: "asked", id: "auto-" + Date.now(), title: "Run this terminal command?", detail: LONG_COMMAND, answer: "Not asked" });
+  } else {
+    a1 = await aiAsk({ kind: "approve", title: "Run this terminal command?", detail: LONG_COMMAND });
+    if (!live()) return;
+    aiEmit({ k: "asked", id: a1.id, answer: a1.allow ? "Allowed" : "Denied" });
+    aiEmit({ k: "state", state: "working" });
+  }
   if (a1.allow) {
     if (!(await step("bash", "Ran the command in Terminal", 900))) return;
     if (!(await step("read", "Read the output (38 lines)"))) return;
@@ -253,6 +262,16 @@ function aiMessage(ws: any, m: any) {
       if (aiNoConfig) break;
       if (aiConfig.models.some((x) => x.id === m.model)) aiConfig.model = m.model;
       if (aiConfig.efforts.some((x) => x.id === m.effort)) aiConfig.effort = m.effort;
+      let refused = false;
+      if ((m.approve === "ask" || m.approve === "auto") && m.approve !== aiConfig.approve) {
+        // The real helper lets only a phone switch approvals off, never a browser on the Mac itself. /_ai?local=1 plays that browser.
+        if (m.approve === "auto" && aiLocal) refused = true;
+        else {
+          aiConfig.approve = m.approve;
+          aiEmit({ k: "asked", id: "approve-" + Date.now(), title: "Ask before commands and file changes", answer: m.approve === "auto" ? "Switched off" : "Switched on" });
+        }
+      }
+      if (refused) ws.send(JSON.stringify({ t: "ai", ev: { k: "config", ...aiConfig, refused: "approve", ts: Date.now() } }));
       const msg = JSON.stringify({ t: "ai", ev: { k: "config", ...aiConfig, ts: Date.now() } }); // a setting, not chat: not kept in the log
       for (const s of sockets) s.send(msg);
       break;
@@ -385,6 +404,7 @@ Bun.serve<Sock, {}>({
       const q = url.searchParams;
       if (q.has("speed")) aiSpeed = Number(q.get("speed")) || 1;
       if (q.has("noconfig")) aiNoConfig = q.get("noconfig") !== "0";
+      if (q.has("local")) aiLocal = q.get("local") !== "0";
       if (q.has("auth")) {
         aiConfig.auth = q.get("auth") === "none" ? undefined : q.get("auth") === "api-key" ? "api-key" : "claude";
         if (!aiNoConfig) for (const ws of sockets) ws.send(JSON.stringify({ t: "ai", ev: { k: "config", ...aiConfig, ts: Date.now() } }));

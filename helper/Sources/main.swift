@@ -12,6 +12,9 @@ final class Status {
     private var _phones = 0
     private var _paired = 0
     private var _pairingUntil = Date.distantPast
+    private var _approvalsOff = false
+    /// True when the person has switched off the Allow step for commands and file changes.
+    var approvalsOff: Bool { get { lock.lock(); defer { lock.unlock() }; return _approvalsOff } set { lock.lock(); _approvalsOff = newValue; lock.unlock() } }
     var pairingUntil: Date { get { lock.lock(); defer { lock.unlock() }; return _pairingUntil } set { lock.lock(); _pairingUntil = newValue; lock.unlock() } }
     var code: String { get { lock.lock(); defer { lock.unlock() }; return _code } set { lock.lock(); _code = newValue; lock.unlock() } }
     var phones: Int { get { lock.lock(); defer { lock.unlock() }; return _phones } set { lock.lock(); _phones = newValue; lock.unlock() } }
@@ -22,6 +25,24 @@ func argValue(_ name: String) -> String? {
     let args = CommandLine.arguments
     guard let i = args.firstIndex(of: name), i + 1 < args.count else { return nil }
     return args[i + 1]
+}
+
+/// Every address this Mac itself answers to, IPv4 and IPv6, loopback included.
+func ownAddresses() -> Set<String> {
+    var out: Set<String> = ["127.0.0.1", "::1", "localhost"]
+    var ifaddr: UnsafeMutablePointer<ifaddrs>?
+    guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return out }
+    defer { freeifaddrs(ifaddr) }
+    var p: UnsafeMutablePointer<ifaddrs>? = first
+    while let cur = p {
+        defer { p = cur.pointee.ifa_next }
+        guard let sa = cur.pointee.ifa_addr, sa.pointee.sa_family == UInt8(AF_INET) || sa.pointee.sa_family == UInt8(AF_INET6) else { continue }
+        var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        if getnameinfo(sa, socklen_t(sa.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+            out.insert(plainAddress(String(cString: host)))
+        }
+    }
+    return out
 }
 
 func lanAddresses() -> [String] {
@@ -68,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Displays.refreshNames()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
             Displays.refreshNames()
+            StopPanel.shared.screensChanged()
         }
         Power.keepSystemAwake()
         Voice.requestPermission()
@@ -99,6 +121,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Status.shared.code = self.auth.code
             Status.shared.paired = self.auth.phoneCount
             Status.shared.pairingUntil = self.auth.openUntil
+            _ = AgentBridge.shared   // so that the menu knows from the start whether approvals are off
+            Peer.refreshTailnet()
             Hub.shared.onClientsChanged = { n in
                 Status.shared.phones = n
                 DispatchQueue.main.async { self.refreshIcon() }
@@ -132,6 +156,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if host.hasSuffix(".ts.net") { return true }
         if host == ProcessInfo.processInfo.hostName.lowercased() { return true }
         return lanAddresses().contains(host)
+    }
+
+    /// Whether the page asking runs on this Mac itself (a browser here) and not on a phone, and why.
+    /// Claude can work a browser on the Mac, so such a page must not be able to do what only the
+    /// person may do: switch approvals off, tap Allow, or work the mouse and keyboard. When it
+    /// cannot be told, the answer is "this Mac".
+    private func origin(_ req: HTTPRequest, _ conn: Connection) -> (onThisMac: Bool, why: String) {
+        let own = ownAddresses()
+        guard let peer = conn.peerAddress, isAddress(peer) else { return (true, "the sender's address could not be read") }
+        guard own.contains(peer) else { return (false, "from \(peer) over the network") }
+        // Through `tailscale serve` every request arrives from this Mac, and the device that really
+        // sent it is named in X-Forwarded-For. Any program on the Mac can write that header, so it
+        // counts only when the connection was really made by Tailscale. The last entry is the one
+        // Tailscale itself wrote; anything before it came from whoever sent the request.
+        Peer.refreshTailnet()
+        guard let last = req.headers["x-forwarded-for"]?.split(separator: ",").last else { return (true, "directly from this Mac") }
+        guard let port = conn.peerPort, let program = Peer.program(connectingFrom: port, to: self.port) else {
+            return (true, "it names another sender, but the program that connected could not be looked at")
+        }
+        guard Peer.isTailscale(program.path, pid: program.pid) else {
+            return (true, "it names another sender, but came from \((program.path as NSString).lastPathComponent), not from Tailscale")
+        }
+        let sender = last.trimmingCharacters(in: .whitespaces)
+        guard isAddress(sender) else { return (true, "through Tailscale, with a sender that is not an address") }
+        let tailnet = Peer.tailnetAddresses()
+        // Until Tailscale has said which addresses are this Mac's own, nobody is taken for another device.
+        guard tailnet.known else { return (true, "through Tailscale, before this Mac's own Tailscale addresses were known") }
+        let plain = plainAddress(sender)
+        if own.contains(plain) || tailnet.addresses.contains(plain) { return (true, "through Tailscale from \(plain), which is this Mac itself") }
+        return (false, "through Tailscale from \(plain)")
     }
 
     /// The pairing token from the cookie, if there is a valid one. A browser can hold several cookies
@@ -235,11 +289,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // Signing in with the cookie is only for our own page: the browser adds the cookie by itself,
             // so the request must come from a page served by this same address.
             let byCookie = !byToken && req.query["token"] == nil && cookieToken(req) != nil && sameOrigin(req)
+            let from = origin(req, conn)
             guard byToken || byCookie else {
+                log("turned away a page that is not paired (\(from.why))")
                 conn.respondJSON(status: 401, ["ok": false])
                 return
             }
-            if conn.upgradeToWebSocket(req) { Hub.shared.attach(conn, server: server) }
+            if conn.upgradeToWebSocket(req) {
+                log(from.onThisMac ? "a page on this Mac itself connected: \(from.why). It may watch and chat only"
+                                   : "a phone connected: \(from.why)")
+                Hub.shared.attach(conn, server: server, onThisMac: from.onThisMac)
+            }
 
         case ("GET", _), ("HEAD", _):
             serveFile(req.path, conn)
@@ -281,12 +341,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             add(menu, "Pair a phone…", #selector(pairPhone))
         }
+        if StopPanel.shared.isShowing {
+            menu.addItem(.separator())
+            let stop = add(menu, "Stop Claude", #selector(StopPanel.stop))
+            stop.target = StopPanel.shared
+        }
         menu.addItem(.separator())
 
         let screenOK = CGPreflightScreenCaptureAccess()
         let inputOK = AXIsProcessTrusted()
         add(menu, screenOK ? "Screen Recording: on" : "Screen Recording: OFF. Click to turn on…", screenOK ? nil : #selector(openScreenSettings))
         add(menu, inputOK ? "Accessibility: on" : "Accessibility: OFF. Click to turn on…", inputOK ? nil : #selector(openAccessSettings))
+        menu.addItem(.separator())
+
+        // The same switch as More → Claude on the phone. Here it only obeys a real hand on this Mac.
+        let ask = add(menu, "Ask before commands and file changes", #selector(toggleApprovals))
+        ask.state = Status.shared.approvalsOff ? .off : .on
         menu.addItem(.separator())
 
         add(menu, "Open on this Mac", #selector(openLocal))
@@ -313,6 +383,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return m
     }
 
+    /// True when the click or key press being handled came from the Mac's own mouse, trackpad or
+    /// keyboard, and not from an event this app posted for Claude or for a phone.
+    private func realHand() -> Bool {
+        // The event must be the press that just happened: a click or a key, not something older
+        // left over from before (an action can also be fired with no press at all).
+        guard let e = NSApp.currentEvent, [.leftMouseUp, .leftMouseDown, .rightMouseUp, .keyDown, .keyUp].contains(e.type),
+              ProcessInfo.processInfo.systemUptime - e.timestamp < 2, let cg = e.cgEvent else { return false }
+        return cg.getIntegerValueField(.eventSourceUserData) != Input.ownEventTag
+    }
+
+    @objc private func toggleApprovals() {
+        if Status.shared.approvalsOff {   // back to asking: always allowed, no questions
+            netQ.async { AgentBridge.shared.setApproveFromMac("ask") }
+            return
+        }
+        guard realHand() else { log("ignored: the approvals switch in the menu was not pressed by a real hand"); return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Stop asking before commands and file changes?"
+        alert.informativeText = "Claude will run terminal commands, change and read your files, open web addresses and work inside System Settings and Passwords without showing you first. Text on a web page or in an email it reads could trick it into doing harm, and a command is usually finished before you could press Stop.\n\nThis stays off until you switch it back on, here or on a phone."
+        alert.addButton(withTitle: "Keep asking")
+        alert.addButton(withTitle: "Stop asking")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        guard realHand() else { log("ignored: Stop asking was not pressed by a real hand"); return }
+        netQ.async { AgentBridge.shared.setApproveFromMac("auto") }
+    }
+
     @objc private func openScreenSettings() {
         _ = CGRequestScreenCaptureAccess()
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
@@ -328,6 +426,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleLAN() {
+        guard lanOn || realHand() else { log("ignored: the Wi-Fi switch was not pressed by a real hand"); return }   // switching it off is always fine
         lanOn.toggle()
         let lan = lanOn
         netQ.async { self.server.start(port: self.port, lan: lan) }
@@ -379,6 +478,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func pairPhone() {
+        // Pairing lets a new device in. Claude can click this menu, so it only opens for a real hand.
+        guard realHand() else { log("ignored: Pair a phone was not pressed by a real hand"); return }
         netQ.async {
             self.auth.openPairing()
             let code = self.auth.code

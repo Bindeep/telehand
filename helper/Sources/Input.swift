@@ -37,8 +37,13 @@ enum Input {
     /// When Telehand last posted an event of its own (system uptime).
     private static var lastPost: TimeInterval = 0
 
+    /// Marks every event this app posts, so its own windows can tell them from a real hand
+    /// (see StopWindow). The value itself means nothing.
+    static let ownEventTag: Int64 = 0x54454C45   // "TELE"
+
     private static func send(_ e: CGEvent) {
         lastPost = ProcessInfo.processInfo.systemUptime
+        e.setIntegerValueField(.eventSourceUserData, value: ownEventTag)
         e.post(tap: .cghidEventTap)
     }
 

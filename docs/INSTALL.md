@@ -285,6 +285,13 @@ pink patches, tap **More**, and under **Picture** switch on **Fix wrong colours*
 - Type or speak an instruction. Claude looks at the screen, acts, and says what it did.
 - Terminal commands, file changes and a few other risky things wait for you to tap **Allow**.
   [SECURITY.md](../SECURITY.md) has the full list, and what is *not* covered.
+- **More → Claude → Ask before commands and file changes** switches that Allow step off, so Claude
+  no longer asks. It can be switched off from a phone, or in the menu bar menu on the Mac, and it
+  stays off until you switch it back on. Read "Switching the Allow step off" in
+  [SECURITY.md](../SECURITY.md) before you do.
+- **Stop** ends what Claude is doing. It is in the chat, on the live picture and in the Screen
+  view. While Claude works, the Mac itself also shows a small floating **Stop Claude** button; drag
+  it by its left edge if it is in the way.
 - **More → Claude** picks the model and how carefully it thinks.
 - **More → Watching** decides when the live picture runs.
 - To teach the speech recognizer your own words and names, copy `vocabulary.example.txt` to
@@ -368,6 +375,11 @@ scripts/login-items.sh install
 # ... try things at http://127.0.0.1:8378 ...
 scripts/uninstall.sh
 ```
+
+A page opened on the Mac itself can only watch and chat: it cannot tap Allow or work the mouse and
+keyboard (see SECURITY.md for why). To try those from a browser on the same Mac, start the test
+copy by hand instead of as a login item: `open ~/Applications/TelehandTest.app --args --print-code`.
+That also opens pairing and writes the code to `~/Library/Logs/TelehandTest.log`.
 
 With those two variables set, every script acts on the test copy only. Open a new Terminal window,
 or `unset` them, to go back to the real one.

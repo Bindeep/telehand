@@ -412,6 +412,10 @@
       case 'cursor': onCursor(m); break;
       case 'apps': renderApps(m.apps || []); break;
       case 'clip': showMacClip(m.s || ''); break;
+      case 'local': // this page is open in a browser on the Mac itself: it may watch and chat, nothing more
+        state.localPage = true;
+        renderBanners();
+        break;
       case 'perm':
         state.perm = { screen: m.screen !== false, input: m.input !== false };
         renderBanners();
@@ -448,6 +452,7 @@
     };
     if (!state.perm.screen) add('<b>Screen Recording is off.</b> On the Mac open System Settings, Privacy &amp; Security, Screen Recording and switch on Telehand.');
     if (!state.perm.input) add('<b>Accessibility is off, so taps and typing do nothing.</b> On the Mac open System Settings, Privacy &amp; Security, Accessibility and switch on Telehand.');
+    if (state.localPage) add('<b>This page is open on the Mac itself.</b> You can watch and chat here. Tapping Allow, and working the mouse and keyboard, need a phone.');
   }
 
   // ====================================================================
@@ -1692,7 +1697,7 @@
       case 'step': addStep(ev); if (!ai.rebuilding) watchOnStep(ev); break;
       case 'config': setAiConfig(ev); break; // settings, not chat: never drawn
       case 'ask': addAsk(ev); break;
-      case 'asked': resolveAsk(String(ev.id || ''), String(ev.answer == null ? '' : ev.answer)); break;
+      case 'asked': resolveAsk(String(ev.id || ''), String(ev.answer == null ? '' : ev.answer), ev.title, ev.detail); break;
       case 'state': setAiState(ev.state, ev.text); break;
       case 'done':
         dropOpenAsks();
@@ -1781,6 +1786,7 @@
     const a = { box, title: titleText, done: false, timer: 0 };
     const answer = (payload) => {
       if (a.done) return;
+      if (state.localPage && payload.allow === true) { toast('Allow has to be tapped on your phone, not in a browser on the Mac itself.', 5000); return; }
       if (!send(Object.assign({ t: 'ai', op: 'answer', id }, payload))) { toast('Not connected to the Mac.'); return; }
       box.classList.add('sending'); // the card closes when the Mac confirms with "asked"
       clearTimeout(a.timer);
@@ -1829,18 +1835,30 @@
     push(box);
   }
 
-  function resolveAsk(id, answerText) {
+  function resolveAsk(id, answerText, title, detail) {
     let a = ai.asks.get(id);
     const fresh = !a;
-    if (fresh) { a = { box: el('div'), title: 'Claude asked', done: false, timer: 0 }; ai.asks.set(id, a); }
+    // No card to settle: either its "ask" was before this phone's history, or approvals are switched
+    // off and the Mac is only noting what ran without asking (that note carries its own title).
+    if (fresh) { a = { box: el('div'), title: title ? String(title).slice(0, 200) : 'Claude asked', done: false, timer: 0 }; ai.asks.set(id, a); }
     if (a.done) return;
     a.done = true;
     clearTimeout(a.timer);
-    const no = answerText === 'Denied' || answerText === 'Not answered';
+    // "Not asked": approvals are off, and this ran without an Allow. "Switched off": the note that they were turned off.
+    const no = answerText === 'Denied' || answerText === 'Not answered', unasked = answerText === 'Not asked' || answerText === 'Switched off';
     if (a.box.contains(document.activeElement)) document.activeElement.blur();
-    a.box.className = 'ask done' + (no ? ' no' : '');
+    a.box.className = 'ask done' + (no ? ' no' : unasked ? ' unasked' : '');
     a.box.textContent = '';
-    a.box.append(svgIcon(no ? 'i-close' : 'i-check'), el('span', 'q', a.title), el('span', 'a', answerText || 'Answered'));
+    a.box.append(svgIcon(no ? 'i-close' : unasked ? 'i-shield' : 'i-check'), el('span', 'q', a.title), el('span', 'a', answerText || 'Answered'));
+    if (fresh && detail) { // what ran unasked: the whole command or file, shown on a tap
+      const pre = el('pre', 'ask-detail', String(detail).slice(0, 6000));
+      pre.hidden = true;
+      a.box.classList.add('more');
+      a.box.setAttribute('role', 'button');
+      a.box.setAttribute('aria-expanded', 'false');
+      a.box.appendChild(pre);
+      a.box.addEventListener('click', () => { pre.hidden = !pre.hidden; a.box.setAttribute('aria-expanded', pre.hidden ? 'false' : 'true'); });
+    }
     if (fresh) push(a.box); else afterAdd();
   }
   // A run that ended (finished, stopped or failed) no longer waits for anything.
@@ -1878,11 +1896,13 @@
     else if (!ai.ready && ai.late) { cls = 'error'; text = 'Claude is not set up on this Mac yet. Update Telehand on the Mac.'; }
     else if (ai.state === 'working') {
       cls = 'working';
-      text = ai.stopping ? 'Stopping…' : (ai.note || 'Claude is working…') + (ai.runModel ? ' · ' + ai.runModel : ''); // which model is on it
+      text = ai.stopping ? 'Stopping…' : (ai.note || 'Claude is working…') + (ai.runModel ? ' · ' + ai.runModel : '') // which model is on it
+        + (ai.config && ai.config.approve === 'auto' ? ' · not asking' : ''); // approvals are switched off
       act = ai.stopping ? '' : 'Stop';
     }
-    else if (ai.state === 'asking') { cls = 'asking'; text = ai.note || 'Waiting for your answer'; act = 'Show'; }
+    else if (ai.state === 'asking') { cls = 'asking'; text = (ai.note || 'Waiting for your answer') + (ai.config && ai.config.approve === 'auto' ? ' · not asking' : ''); act = 'Show'; }
     else if (ai.state === 'error') { cls = 'error'; text = ai.note || 'Something went wrong.'; act = 'OK'; }
+    else if (ai.config && ai.config.approve === 'auto') { cls = 'noask'; text = 'Not asking before commands and file changes'; } // always in view while it is off
     chatStatus.hidden = !cls;
     chatStatus.className = cls;
     csText.textContent = text;
@@ -1892,6 +1912,7 @@
     if (act) csAct.appendChild(document.createTextNode(act));
     csAct.dataset.act = act;
     chatList.classList.toggle('working', cls === 'working');
+    renderStageStop();
     // the line beside the small picture, and the dot on the Chat tab while the Mac screen is showing
     const busy = online && ai.state === 'working', asking = online && ai.state === 'asking';
     renderStrip();
@@ -1899,13 +1920,30 @@
     viewBadge.className = asking ? 'is-ask' : 'is-busy';
     if (!chatEl.hidden && ai.pinned) chatList.scrollTop = chatList.scrollHeight;
   }
+  // Stop, wherever it was pressed: beside the status line in the chat, or on the Mac's picture.
+  function stopRun() {
+    tts.stop();
+    if (!send({ t: 'ai', op: 'stop' })) { toast('Not connected to the Mac.'); return; }
+    ai.stopping = true;
+    renderChatStatus();
+  }
+  const stageStop = $('#stage-stop');
+  stageStop.addEventListener('click', stopRun);
+  // Shown while Claude is working or waiting, wherever the Mac's picture is what the person is
+  // looking at. Beside the small picture in the chat, the status line's own Stop is right there.
+  function renderStageStop() {
+    let onPicture = false;
+    try { onPicture = state.tab !== 'chat' || isBig() || splitMq.matches; } catch { return; } // called before the page has finished setting up
+    const online = !!(state.ws && state.ws.readyState === 1);
+    const active = ai.state === 'working' || ai.state === 'asking';
+    stageStop.hidden = !(online && active && onPicture);
+    stageStop.disabled = !!ai.stopping;
+    stageStop.lastElementChild.textContent = ai.stopping ? 'Stopping…' : 'Stop';
+  }
   csAct.addEventListener('click', () => {
     const act = csAct.dataset.act;
     if (act === 'Stop') {
-      tts.stop();
-      if (!send({ t: 'ai', op: 'stop' })) { toast('Not connected to the Mac.'); return; }
-      ai.stopping = true;
-      renderChatStatus();
+      stopRun();
     } else if (act === 'Show') {
       let last = null;
       for (const a of ai.asks.values()) if (!a.done) last = a;
@@ -2655,6 +2693,7 @@
 
   // The line on the picture: the step just taken, "thinking" between steps, or that an answer is needed.
   function renderCaption() {
+    renderStageStop();
     const online = !!(state.ws && state.ws.readyState === 1);
     const onPicture = state.tab === 'chat' && (isBig() || splitMq.matches);
     const active = ai.state === 'working' || ai.state === 'asking';
@@ -2824,7 +2863,11 @@
   const claudeBlock = $('#claude-block'), segModel = $('#seg-model'), segEffort = $('#seg-effort');
   function setAiConfig(c) {
     const list = (a) => (Array.isArray(a) ? a.filter((x) => x && typeof x.id === 'string').map((x) => ({ id: x.id, name: String(x.name || x.id), note: String(x.note || '') })) : []);
-    ai.config = c && typeof c === 'object' ? { model: String(c.model || ''), effort: String(c.effort || ''), models: list(c.models), efforts: list(c.efforts), auth: c.auth === 'api-key' || c.auth === 'claude' ? c.auth : '' } : null;
+    ai.config = c && typeof c === 'object' ? { model: String(c.model || ''), effort: String(c.effort || ''), models: list(c.models), efforts: list(c.efforts), auth: c.auth === 'api-key' || c.auth === 'claude' ? c.auth : '',
+      approve: c.approve === 'ask' || c.approve === 'auto' ? c.approve : '' } : null; // '' from an older helper, which always asks
+    // The Mac lets only a phone switch approvals off, and could not tell that this page is one
+    // (it is open in a browser on the Mac itself, or the request did not come through Tailscale).
+    if (c && c.refused === 'approve') ai.approveRefused = true;
     renderClaude();
     renderChatStatus();
   }
@@ -2864,7 +2907,30 @@
     authLine.textContent = c.auth === 'api-key'
       ? 'Running on an Anthropic API key stored on the Mac. Usage is billed to that API account.'
       : 'Running on the Claude Code sign-in on the Mac.';
+    // Whether Claude waits for Allow before terminal commands, file changes and the like.
+    const asking = c.approve !== 'auto';
+    approveBlock.hidden = !c.approve;
+    approveBlock.classList.toggle('off', !asking);
+    approveBlock.classList.toggle('refused', asking && !!ai.approveRefused);
+    swApprove.setAttribute('aria-checked', asking ? 'true' : 'false');
+    $('#approve-note').textContent = asking && ai.approveRefused
+      ? 'The Mac could not confirm this came from your phone, so it stays on. To switch it off at the Mac, use the menu bar icon there.'
+      : asking ? 'Claude waits for your Allow before terminal commands, file changes and a few other risky steps.'
+      : 'Off for every paired phone, until someone switches it back on. Claude runs commands and changes files without asking first.';
+    if (!asking) approveConfirm.hidden = true;
   }
+  const approveBlock = $('#approve-block'), swApprove = $('#sw-approve'), approveConfirm = $('#approve-confirm');
+  const setApprove = (v) => {
+    if (!send({ t: 'ai', op: 'config', approve: v })) { toast('Not connected to the Mac.'); return; }
+    approveConfirm.hidden = true; // the switch itself moves when the Mac confirms, here and on every other phone
+  };
+  swApprove.addEventListener('click', () => {
+    if (!ai.config) return;
+    if (ai.config.approve === 'auto') setApprove('ask');          // back to asking: at once, no questions
+    else approveConfirm.hidden = !approveConfirm.hidden;           // switching it off takes a second, deliberate tap
+  });
+  $('#approve-keep').addEventListener('click', () => { approveConfirm.hidden = true; });
+  $('#approve-off').addEventListener('click', () => setApprove('auto'));
 
   // ---------- new chat ----------
   bNew.addEventListener('click', () => {

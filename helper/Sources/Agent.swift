@@ -58,7 +58,12 @@ final class AgentBridge {
     static let efforts: [[String: String]] = [
         ["id": "low", "name": "Quick"], ["id": "medium", "name": "Normal"], ["id": "high", "name": "Careful"],
     ]
-    private var settings = (model: "claude-sonnet-5-5", effort: "low")
+    /// `approve` is "ask" (terminal commands, file changes and the like wait for Allow on the phone)
+    /// or "auto" (the person switched that off). It is asked for unless they chose otherwise.
+    /// Unlike the other two it is kept in the app's preferences, not in ai-settings.json: that file
+    /// is plain text which Claude could be talked into editing in an ordinary app.
+    private var settings = (model: "claude-sonnet-5-5", effort: "low", approve: "ask")
+    private let approveKey = "approvalsOff"
     private var settingsFile: URL { supportDir.appendingPathComponent("ai-settings.json") }
 
     private func loadSettings() {
@@ -69,6 +74,7 @@ final class AgentBridge {
     }
 
     private func saveSettings() {
+        UserDefaults.standard.set(settings.approve == "auto", forKey: approveKey)
         guard let data = try? JSONSerialization.data(withJSONObject: ["model": settings.model, "effort": settings.effort]) else { return }
         try? data.write(to: settingsFile, options: [.atomic])
     }
@@ -76,7 +82,7 @@ final class AgentBridge {
     private func configObject() -> [String: Any] {
         // "auth" says which sign-in Claude runs on, so the phone can show it. It is looked up each time.
         ["model": settings.model, "effort": settings.effort, "models": AgentBridge.models, "efforts": AgentBridge.efforts,
-         "auth": Identity.hasAPIKey ? "api-key" : "claude"]
+         "approve": settings.approve, "auth": Identity.hasAPIKey ? "api-key" : "claude"]
     }
 
     /// A short, text-only account of the conversation so far, for Claude to start a new session from.
@@ -127,6 +133,11 @@ final class AgentBridge {
     /// Brings back the conversation from before the helper was last restarted.
     private init() {
         loadSettings()
+        if UserDefaults.standard.bool(forKey: approveKey) {
+            settings.approve = "auto"
+            Status.shared.approvalsOff = true
+            log("approvals are OFF: Claude runs terminal commands and changes files without asking")
+        }
         guard let data = try? Data(contentsOf: chatFile),
               let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let old = saved["events"] as? [[String: Any]] else { return }
@@ -180,29 +191,54 @@ final class AgentBridge {
             var changed = false
             if let m = msg["model"] as? String, AgentBridge.models.contains(where: { $0["id"] == m }), m != settings.model { settings.model = m; changed = true }
             if let e = msg["effort"] as? String, AgentBridge.efforts.contains(where: { $0["id"] == e }), e != settings.effort { settings.effort = e; changed = true }
+            var refused = false
+            if let a = msg["approve"] as? String, a == "ask" || a == "auto", a != settings.approve {
+                if a == "auto" && client.onThisMac {
+                    // Only a phone may switch approvals off. A page in a browser on this Mac could be
+                    // Claude itself clicking, so it may switch them on but never off. (At the Mac, the
+                    // person uses the menu, which only obeys a real hand.)
+                    refused = true
+                    log("refused: a page that could not be confirmed as a phone tried to switch approvals off")
+                } else {
+                    settings.approve = a
+                    approveChanged()
+                    changed = true
+                }
+            }
             if changed {
                 saveSettings()
-                write(["op": "config", "model": settings.model, "effort": settings.effort])
-                log("Claude settings: \(settings.model), thinking \(settings.effort)")
+                write(["op": "config", "model": settings.model, "effort": settings.effort, "approve": settings.approve])
+                log("Claude settings: \(settings.model), thinking \(settings.effort), approvals \(settings.approve == "auto" ? "OFF (runs without asking)" : "asked for")")
             }
             var ev = configObject()
             ev["k"] = "config"
             ev["ts"] = now()
             Hub.shared.broadcastAI(ev)   // settings, not chat: sent to the phones but not kept in the log
+            if refused {
+                ev["refused"] = "approve"
+                client.send(["t": "ai", "ev": ev])   // only the page that asked is told why nothing changed
+            }
 
         case "stop":
-            write(["op": "stop"])
+            requestStop()
 
         case "new":
             write(["op": "new"])
             events = []
+            if state != "idle" { tasksEnded += 1 }
             state = "idle"
+            showStopButton(false)
             save(soon: false)
             Hub.shared.broadcastAI(["k": "reset", "ts": now()])
             Hub.shared.broadcastAI(["k": "state", "state": "idle", "ts": now()])
 
         case "answer":
             guard let id = msg["id"] as? String else { return }
+            // Allow has to come from a phone. In a page on this Mac it could be Claude answering its own question.
+            if client.limited, (msg["allow"] as? Bool) == true {
+                log("refused: a page on this Mac tried to tap Allow")
+                return
+            }
             var out: [String: Any] = ["op": "answer", "id": id]
             if let allow = msg["allow"] as? Bool { out["allow"] = allow }
             if let choice = msg["choice"] as? String { out["choice"] = String(choice.prefix(500)) }
@@ -216,6 +252,56 @@ final class AgentBridge {
 
     private func now() -> Int { Int(Date().timeIntervalSince1970 * 1000) }
 
+    /// Approvals were just switched on or off. Unlike the model, that goes into the chat and the
+    /// log: who would otherwise know it happened?
+    private func approveChanged() {
+        Status.shared.approvalsOff = settings.approve == "auto"
+        emit(["k": "asked", "id": "approve-\(now())", "title": "Ask before commands and file changes", "answer": settings.approve == "auto" ? "Switched off" : "Switched on"])
+    }
+
+    /// The switch in the Mac's own menu. main.swift has already made sure a real hand pressed it.
+    func setApproveFromMac(_ a: String) {
+        guard a == "ask" || a == "auto", a != settings.approve else { return }
+        settings.approve = a
+        approveChanged()
+        saveSettings()
+        write(["op": "config", "model": settings.model, "effort": settings.effort, "approve": settings.approve])
+        log("Claude settings, changed at the Mac: approvals \(a == "auto" ? "OFF (runs without asking)" : "asked for")")
+        var ev = configObject()
+        ev["k"] = "config"
+        ev["ts"] = now()
+        Hub.shared.broadcastAI(ev)
+    }
+
+    /// The Stop button on the Mac's own screen was pressed (or Stop Claude was chosen in the menu).
+    func stopFromMac() {
+        guard state != "idle" else { return }
+        log("Stop pressed on the Mac")
+        requestStop()
+    }
+
+    /// How many tasks have ended. Lets a delayed check tell "still the same task" from "a later one".
+    private var tasksEnded = 0
+
+    /// Asks the agent to stop. Stop must work even if the agent has hung and is not listening, so if
+    /// the same task is still going after a while, the agent is ended. Its exit is what puts the
+    /// chat back to idle and lets go of the mouse.
+    private func requestStop() {
+        write(["op": "stop"])
+        guard state != "idle" else { return }
+        let stuck = process, task = tasksEnded
+        netQ.asyncAfter(deadline: .now() + 12) { [weak self] in
+            guard let self, self.tasksEnded == task, self.state != "idle", let p = self.process, p === stuck, p.isRunning else { return }
+            log("the agent did not stop in time; ending it")
+            p.terminate()
+        }
+    }
+
+    /// Shows the floating Stop button on the Mac while Claude is working or waiting for an answer.
+    private func showStopButton(_ on: Bool) {
+        DispatchQueue.main.async { StopPanel.shared.setVisible(on) }
+    }
+
     /// Records an event and sends it to every phone.
     private func emit(_ event: [String: Any]) {
         var ev = event
@@ -224,8 +310,10 @@ final class AgentBridge {
             let next = ev["state"] as? String ?? "idle"
             if next != state {
                 state = next
+                if next == "idle" { tasksEnded += 1 }
                 // Claude needs the screen awake to see it.
                 Power.keepDisplayOn(next != "idle" || Hub.shared.hasClients)
+                showStopButton(next == "working" || next == "asking")
             }
         } else {
             events.append(ev)
@@ -281,6 +369,7 @@ final class AgentBridge {
             "TELEHAND_WORKDIR": supportDir.appendingPathComponent("workspace").path,
             "TELEHAND_MODEL": settings.model,
             "TELEHAND_EFFORT": settings.effort,
+            "TELEHAND_APPROVE": settings.approve,
             "TELEHAND_KEY_SERVICE": Identity.keyService,
         ]
         let stdin = Pipe(), stdout = Pipe()

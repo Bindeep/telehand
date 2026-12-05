@@ -116,6 +116,8 @@
       <button id="stage-open" data-ui hidden aria-label="Open the Mac screen"><svg class="so-go"><use href="#i-expand"/></svg><span class="so-play" aria-hidden="true"><svg><use href="#i-play"/></svg></span></button>
       <button id="stage-pause" data-ui hidden aria-label="Pause the live picture"><svg><use href="#i-pause"/></svg></button>
       <button id="stage-small" data-ui hidden aria-label="Make the picture small"><svg><use href="#i-up"/></svg></button>
+      <!-- Stops Claude from the Mac's picture, so there is no need to go back to the chat first -->
+      <button id="stage-stop" data-ui hidden type="button" aria-label="Stop Claude"><svg aria-hidden="true"><use href="#i-stop"/></svg><span>Stop</span></button>
     </div>
 
     <!-- Shown beside the small live picture while the chat is open (portrait) -->
@@ -240,6 +242,19 @@
         <div class="seg" id="seg-effort"></div>
         <p class="hint">Applies from your next instruction. Faster models finish sooner but make more mistakes on hard screens.</p>
         <p class="hint" id="claude-auth" hidden></p>
+        <div class="card switches" id="approve-block" hidden>
+          <button class="switch-row" id="sw-approve" type="button" role="switch" aria-checked="true">
+            <span class="sr-text"><b>Ask before commands and file changes</b><small id="approve-note"></small></span>
+            <span class="switch" aria-hidden="true"></span>
+          </button>
+          <div id="approve-confirm" hidden>
+            <p>Claude will run terminal commands, change and read your files, open web addresses and work inside System Settings and Passwords without showing you first. Text on a web page or in an email it reads could trick it into doing harm, and a command is usually finished before you could press Stop. This stays off until you switch it back on.</p>
+            <div class="row">
+              <button class="btn" type="button" id="approve-keep">Keep asking</button>
+              <button class="btn deny" type="button" id="approve-off">Stop asking</button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <h3>Voice</h3>
