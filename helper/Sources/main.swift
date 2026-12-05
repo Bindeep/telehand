@@ -1,0 +1,438 @@
+import AppKit
+import CoreGraphics
+
+let defaultPort: UInt16 = Identity.port
+let showPanelNote = Notification.Name("\(Identity.bundleID).show")
+
+/// What the menu shows. Written from netQ, read on the main thread.
+final class Status {
+    static let shared = Status()
+    private let lock = NSLock()
+    private var _code = ""
+    private var _phones = 0
+    private var _paired = 0
+    private var _pairingUntil = Date.distantPast
+    var pairingUntil: Date { get { lock.lock(); defer { lock.unlock() }; return _pairingUntil } set { lock.lock(); _pairingUntil = newValue; lock.unlock() } }
+    var code: String { get { lock.lock(); defer { lock.unlock() }; return _code } set { lock.lock(); _code = newValue; lock.unlock() } }
+    var phones: Int { get { lock.lock(); defer { lock.unlock() }; return _phones } set { lock.lock(); _phones = newValue; lock.unlock() } }
+    var paired: Int { get { lock.lock(); defer { lock.unlock() }; return _paired } set { lock.lock(); _paired = newValue; lock.unlock() } }
+}
+
+func argValue(_ name: String) -> String? {
+    let args = CommandLine.arguments
+    guard let i = args.firstIndex(of: name), i + 1 < args.count else { return nil }
+    return args[i + 1]
+}
+
+func lanAddresses() -> [String] {
+    var out: [String] = []
+    var ifaddr: UnsafeMutablePointer<ifaddrs>?
+    guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return out }
+    defer { freeifaddrs(ifaddr) }
+    var p: UnsafeMutablePointer<ifaddrs>? = first
+    while let cur = p {
+        defer { p = cur.pointee.ifa_next }
+        let flags = Int32(cur.pointee.ifa_flags)
+        guard flags & IFF_UP != 0, flags & IFF_LOOPBACK == 0, let sa = cur.pointee.ifa_addr, sa.pointee.sa_family == UInt8(AF_INET) else { continue }
+        var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        if getnameinfo(sa, socklen_t(sa.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+            out.append(String(cString: host))
+        }
+    }
+    return out
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private var item: NSStatusItem!
+    private let server = Server()
+    private var auth: Auth!
+    private var webDir: URL!
+    private var port = defaultPort
+
+    private var lanOn: Bool {
+        get { UserDefaults.standard.bool(forKey: "allowWiFi") }
+        set { UserDefaults.standard.set(newValue, forKey: "allowWiFi") }
+    }
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        if let p = argValue("--port"), let n = UInt16(p) { port = n }
+        if let w = argValue("--web") {
+            webDir = URL(fileURLWithPath: w, isDirectory: true)
+        } else {
+            // The phone app's files live outside the app bundle, so updating them never touches the
+            // helper's signature (and so never resets its macOS permissions).
+            webDir = Identity.supportDir.appendingPathComponent("web", isDirectory: true)
+        }
+        log("\(Identity.name) starting; phone app files from \(webDir.path)")
+
+        Displays.refreshNames()
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
+            Displays.refreshNames()
+        }
+        Power.keepSystemAwake()
+        Voice.requestPermission()
+
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.button?.image = NSImage(systemSymbolName: "iphone.radiowaves.left.and.right", accessibilityDescription: Identity.name)
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+
+        // Opening Telehand again (Spotlight, Finder, Launchpad) lands here: the second copy asks this
+        // one to show itself and quits. It is the way in when the menu bar icon is hidden by the notch.
+        DistributedNotificationCenter.default().addObserver(forName: showPanelNote, object: nil, queue: .main) { [weak self] _ in
+            self?.showPanel()
+        }
+
+        let lan = lanOn
+        netQ.async {
+            self.auth = Auth()
+            // --print-code is for testing: it opens pairing at launch and writes the code to the log.
+            let testing = CommandLine.arguments.contains("--print-code")
+            self.auth.onChange = {
+                Status.shared.code = self.auth.code
+                Status.shared.paired = self.auth.phoneCount
+                Status.shared.pairingUntil = self.auth.openUntil
+                if testing, self.auth.pairingOpen { log("pairing code: \(self.auth.code)") }
+            }
+            if testing { self.auth.openPairing() }
+            Status.shared.code = self.auth.code
+            Status.shared.paired = self.auth.phoneCount
+            Status.shared.pairingUntil = self.auth.openUntil
+            Hub.shared.onClientsChanged = { n in
+                Status.shared.phones = n
+                DispatchQueue.main.async { self.refreshIcon() }
+            }
+            self.server.handler = { req, conn in self.route(req, conn) }
+            self.server.start(port: self.port, lan: lan)
+        }
+    }
+
+    private func refreshIcon() {
+        let name = Status.shared.phones > 0 ? "iphone.radiowaves.left.and.right.circle.fill" : "iphone.radiowaves.left.and.right"
+        item.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: Identity.name)
+    }
+
+    func applicationWillTerminate(_ note: Notification) {
+        netQ.sync { AgentBridge.shared.shutdown() }
+    }
+
+    // MARK: Requests (netQ)
+
+    /// Only answer when the browser asked for this Mac by one of its own names. A hostile web page
+    /// that points its own domain at 127.0.0.1 arrives with that domain in Host and is turned away.
+    private func hostAllowed(_ req: HTTPRequest) -> Bool {
+        guard var host = req.headers["host"]?.lowercased(), !host.isEmpty else { return false }
+        if host.hasPrefix("["), let end = host.firstIndex(of: "]") {
+            host = String(host[...end])
+        } else if let colon = host.lastIndex(of: ":") {
+            host = String(host[..<colon])
+        }
+        if host == "localhost" || host == "127.0.0.1" || host == "[::1]" { return true }
+        if host.hasSuffix(".ts.net") { return true }
+        if host == ProcessInfo.processInfo.hostName.lowercased() { return true }
+        return lanAddresses().contains(host)
+    }
+
+    /// The pairing token from the cookie, if there is a valid one. A browser can hold several cookies
+    /// with this name (another machine on the same domain can plant a junk one), so each is tried.
+    private func cookieToken(_ req: HTTPRequest) -> String? {
+        for part in (req.headers["cookie"] ?? "").split(separator: ";") {
+            let kv = part.trimmingCharacters(in: .whitespaces).split(separator: "=", maxSplits: 1)
+            if kv.count == 2, kv[0] == "pm_token", auth.valid(String(kv[1])) { return String(kv[1]) }
+        }
+        return nil
+    }
+
+    /// The pairing cookie: kept for ten years, not readable by page scripts, never sent to other sites.
+    /// Only handed out over HTTPS (the Tailscale address). On plain http://localhost it is withheld:
+    /// cookies ignore port numbers, so every other program serving pages on this Mac would be sent it.
+    private func cookie(_ token: String, _ req: HTTPRequest) -> [String: String] {
+        guard (req.headers["x-forwarded-proto"] ?? "").lowercased() == "https" else { return [:] }
+        return ["Set-Cookie": "pm_token=\(token); Max-Age=315360000; Path=/; HttpOnly; SameSite=Strict; Secure"]
+    }
+
+    private func bareHost(_ value: String?) -> String? {
+        guard var host = value?.lowercased(), !host.isEmpty else { return nil }
+        if host.hasPrefix("["), let end = host.firstIndex(of: "]") { host = String(host[...end]) }
+        else if let colon = host.lastIndex(of: ":") { host = String(host[..<colon]) }
+        return host
+    }
+
+    /// True when the page asking is the one this helper served: same host and same port. Comparing the
+    /// host alone is not enough, because another program on another port of the same machine shares it.
+    private func sameOrigin(_ req: HTTPRequest) -> Bool {
+        guard let origin = req.headers["origin"], let url = URL(string: origin), let host = url.host?.lowercased() else { return false }
+        let scheme = (url.scheme ?? "").lowercased()
+        func withPort(_ authority: String, _ scheme: String) -> String {
+            let a = authority.lowercased()
+            let hasPort = a.hasPrefix("[") ? a.contains("]:") : a.contains(":")
+            return hasPort ? a : a + (scheme == "https" ? ":443" : ":80")
+        }
+        let from = withPort(url.port.map { "\(host):\($0)" } ?? host, scheme)
+        let proto = (req.headers["x-forwarded-proto"] ?? "http").lowercased()
+        let here = [req.headers["host"], req.headers["x-forwarded-host"]].compactMap { $0 }.filter { !$0.isEmpty }.map { withPort($0, proto) }
+        if here.contains(from) { return true }
+        log("cookie sign-in refused: page origin \(from) is not this address \(here)")
+        return false
+    }
+
+    private func route(_ req: HTTPRequest, _ conn: Connection) {
+        guard hostAllowed(req) else {
+            conn.respond(status: 403, body: Data("wrong host".utf8))
+            return
+        }
+        switch (req.method, req.path) {
+        case ("POST", "/api/pair"):
+            // Requiring JSON means another website cannot post here blindly; browsers ask first, and get no.
+            guard (req.headers["content-type"] ?? "").lowercased().hasPrefix("application/json") else {
+                conn.respondJSON(status: 400, ["error": "expected JSON"])
+                return
+            }
+            let body = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any] ?? [:]
+            let code = (body["code"] as? String ?? "").filter { $0.isNumber }
+            let name = body["name"] as? String ?? "Phone"
+            switch auth.pair(code: code, name: name) {
+            case .ok(let token):
+                Status.shared.paired = auth.phoneCount
+                log("paired a new phone: \(name)")
+                DispatchQueue.main.async { self.flash("Paired: \(name.prefix(24))") }
+                conn.respondJSON(status: 200, ["token": token, "name": Hub.shared.macName], extra: cookie(token, req))
+            case .closed:
+                conn.respondJSON(status: 403, ["error": "pairing closed"])
+            case .wrong:
+                conn.respondJSON(status: 403, ["error": "wrong code"])
+            case .locked:
+                conn.respondJSON(status: 429, ["error": "too many tries"])
+            }
+
+        case ("GET", "/api/check"):
+            if let given = req.query["token"] {
+                // A token that was given and is wrong is refused outright; the phone then tries its cookie on its own.
+                guard auth.valid(given) else { conn.respondJSON(status: 401, ["ok": false]); return }
+                // A phone that paired before cookies existed gets one now, so the home-screen icon and Safari share it.
+                conn.respondJSON(status: 200, ["ok": true, "name": Hub.shared.macName], extra: cookie(given, req))
+            } else if cookieToken(req) != nil {
+                conn.respondJSON(status: 200, ["ok": true, "name": Hub.shared.macName, "cookie": true])
+            } else {
+                conn.respondJSON(status: 401, ["ok": false])
+            }
+
+        case ("POST", "/api/forget"):
+            guard (req.headers["content-type"] ?? "").lowercased().hasPrefix("application/json") else {
+                conn.respondJSON(status: 400, ["error": "expected JSON"]); return
+            }
+            auth.revoke(cookieToken(req))
+            if let body = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any], let t = body["token"] as? String, !t.isEmpty {
+                auth.revoke(t)
+            }
+            Hub.shared.disconnectAll()   // phones that are still paired reconnect by themselves within a second
+            Status.shared.paired = auth.phoneCount
+            conn.respondJSON(status: 200, ["ok": true], extra: ["Set-Cookie": "pm_token=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict"])
+
+        case ("GET", "/ws"):
+            let byToken = auth.valid(req.query["token"])
+            // Signing in with the cookie is only for our own page: the browser adds the cookie by itself,
+            // so the request must come from a page served by this same address.
+            let byCookie = !byToken && req.query["token"] == nil && cookieToken(req) != nil && sameOrigin(req)
+            guard byToken || byCookie else {
+                conn.respondJSON(status: 401, ["ok": false])
+                return
+            }
+            if conn.upgradeToWebSocket(req) { Hub.shared.attach(conn, server: server) }
+
+        case ("GET", _), ("HEAD", _):
+            serveFile(req.path, conn)
+
+        default:
+            conn.respond(status: 405, body: Data("not allowed".utf8))
+        }
+    }
+
+    private func serveFile(_ path: String, _ conn: Connection) {
+        var rel = path == "/" ? "index.html" : String(path.dropFirst())
+        if rel.hasSuffix("/") { rel += "index.html" }
+        let parts = rel.split(separator: "/", omittingEmptySubsequences: false)
+        guard !parts.contains(where: { $0 == ".." || $0 == "." || $0.isEmpty || $0.hasPrefix(".") }) else {
+            conn.respond(status: 404, body: Data("not found".utf8)); return
+        }
+        let file = webDir.appendingPathComponent(rel)
+        guard let data = try? Data(contentsOf: file) else {
+            conn.respond(status: 404, body: Data("not found".utf8)); return
+        }
+        let types = [
+            "html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8",
+            "json": "application/json", "webmanifest": "application/manifest+json", "png": "image/png",
+            "svg": "image/svg+xml", "ico": "image/x-icon", "jpg": "image/jpeg", "woff2": "font/woff2",
+        ]
+        conn.respond(status: 200, type: types[file.pathExtension.lowercased()] ?? "application/octet-stream", body: data)
+    }
+
+    // MARK: Menu (main thread)
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let phones = Status.shared.phones
+        add(menu, phones > 0 ? "\(phones) phone\(phones == 1 ? "" : "s") connected" : "Ready, no phone connected")
+        let left = Status.shared.pairingUntil.timeIntervalSinceNow
+        if left > 0 {
+            add(menu, "Pairing code: \(spacedCode(Status.shared.code))   (\(Int(left / 60) + 1) min left)")
+            add(menu, "Stop pairing", #selector(stopPairing))
+        } else {
+            add(menu, "Pair a phone…", #selector(pairPhone))
+        }
+        menu.addItem(.separator())
+
+        let screenOK = CGPreflightScreenCaptureAccess()
+        let inputOK = AXIsProcessTrusted()
+        add(menu, screenOK ? "Screen Recording: on" : "Screen Recording: OFF. Click to turn on…", screenOK ? nil : #selector(openScreenSettings))
+        add(menu, inputOK ? "Accessibility: on" : "Accessibility: OFF. Click to turn on…", inputOK ? nil : #selector(openAccessSettings))
+        menu.addItem(.separator())
+
+        add(menu, "Open on this Mac", #selector(openLocal))
+        let wifi = add(menu, "Allow phones on the same Wi-Fi (not encrypted)", #selector(toggleLAN))
+        wifi.state = lanOn ? .on : .off
+        if lanOn {
+            for ip in lanAddresses() {
+                let m = add(menu, "   http://\(ip):\(port)   (click to copy)", #selector(copyTitle(_:)))
+                m.representedObject = "http://\(ip):\(port)"
+            }
+        }
+        menu.addItem(.separator())
+        let paired = Status.shared.paired
+        add(menu, "Forget paired phones (\(paired))", paired > 0 ? #selector(forgetPhones) : nil)
+        add(menu, "Quit \(Identity.name) (until next login)", #selector(quit))
+    }
+
+    @discardableResult
+    private func add(_ menu: NSMenu, _ title: String, _ action: Selector? = nil) -> NSMenuItem {
+        let m = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        m.target = self
+        m.isEnabled = action != nil
+        menu.addItem(m)
+        return m
+    }
+
+    @objc private func openScreenSettings() {
+        _ = CGRequestScreenCaptureAccess()
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+    }
+
+    @objc private func openAccessSettings() {
+        _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    }
+
+    @objc private func openLocal() {
+        NSWorkspace.shared.open(URL(string: "http://localhost:\(port)")!)
+    }
+
+    @objc private func toggleLAN() {
+        lanOn.toggle()
+        let lan = lanOn
+        netQ.async { self.server.start(port: self.port, lan: lan) }
+    }
+
+    @objc private func copyTitle(_ sender: NSMenuItem) {
+        guard let s = sender.representedObject as? String else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(s, forType: .string)
+    }
+
+    @objc private func forgetPhones() {
+        netQ.async {
+            self.auth.forgetAll()
+            Hub.shared.disconnectAll()
+        }
+    }
+
+    /// macOS calls this when the app is opened while it is already running (Spotlight, Finder, Launchpad).
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showPanel()
+        return false
+    }
+
+    private var panelOpen = false
+
+    /// A small window with the same things as the menu, for when the menu bar icon cannot be reached.
+    private func showPanel() {
+        guard !panelOpen else { NSApp.activate(ignoringOtherApps: true); return }
+        panelOpen = true
+        defer { panelOpen = false }
+        let phones = Status.shared.phones
+        let alert = NSAlert()
+        alert.messageText = "\(Identity.name) is running"
+        alert.informativeText = [
+            "Screen Recording: \(CGPreflightScreenCaptureAccess() ? "on" : "OFF")",
+            "Accessibility: \(AXIsProcessTrusted() ? "on" : "OFF")",
+            "Phones connected now: \(phones)",
+            "Phones paired: \(Status.shared.paired)",
+        ].joined(separator: "\n")
+        alert.addButton(withTitle: "Pair a phone…")
+        alert.addButton(withTitle: "Close")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn { pairPhone() }
+    }
+
+    private func spacedCode(_ code: String) -> String {
+        code.count == 6 ? "\(code.prefix(3)) \(code.suffix(3))" : code
+    }
+
+    @objc private func pairPhone() {
+        netQ.async {
+            self.auth.openPairing()
+            let code = self.auth.code
+            DispatchQueue.main.async {
+                let alert = NSAlert()
+                alert.messageText = "Pairing code: \(self.spacedCode(code))"
+                alert.informativeText = "Type this code in \(Identity.name) on your phone. It pairs one phone and stops working after 5 minutes."
+                alert.addButton(withTitle: "OK")
+                NSApp.activate(ignoringOtherApps: true)
+                alert.runModal()
+            }
+        }
+    }
+
+    @objc private func stopPairing() {
+        netQ.async { self.auth.closePairing() }
+    }
+
+    /// Shows a short note next to the menu bar icon, so a new pairing never happens unseen.
+    private func flash(_ text: String) {
+        item.button?.title = " " + text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { self.item.button?.title = "" }
+    }
+
+    @objc private func quit() {
+        // The login item keeps the helper running, so a plain quit would come straight back.
+        // Unload the login item for this session instead; it returns at the next login.
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        p.arguments = ["bootout", "gui/\(getuid())/\(Identity.bundleID)"]
+        try? p.run()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { NSApp.terminate(nil) }
+    }
+}
+
+// Only one copy runs. The copy started at login is the one that stays; any other copy just asks
+// it to show its window and quits.
+let startedAtLogin = ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == Identity.bundleID
+let otherCopies = NSRunningApplication.runningApplications(withBundleIdentifier: Identity.bundleID)
+    .filter { $0.processIdentifier != getpid() }
+// A copy started with its own --port is a deliberate second copy (used for testing) and is left alone.
+if !otherCopies.isEmpty, argValue("--port") == nil {
+    if startedAtLogin {
+        otherCopies.forEach { $0.terminate() }
+    } else {
+        DistributedNotificationCenter.default().postNotificationName(showPanelNote, object: nil, userInfo: nil, deliverImmediately: true)
+        exit(0)
+    }
+}
+
+signal(SIGPIPE, SIG_IGN)   // writing to a Claude agent that has just exited must not kill the helper
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let delegate = AppDelegate()
+app.delegate = delegate
+app.run()

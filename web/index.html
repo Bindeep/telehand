@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Telehand">
+<meta name="theme-color" content="#0b0c0f">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<title>Telehand</title>
+</head>
+<body>
+
+<!-- Icons, used with <svg><use href="#i-..."/></svg> -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M6.5 14h.01M17 14h.01M9.5 14h5"/></symbol>
+    <symbol id="i-trackpad" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M3 14.5h18M12 14.5v5"/></symbol>
+    <symbol id="i-touch" viewBox="0 0 24 24"><path d="M9 11.5V5.2a1.7 1.7 0 0 1 3.4 0v5.3"/><path d="M12.4 10.2a1.6 1.6 0 0 1 3.2 0v1.1a1.6 1.6 0 0 1 3.2.2v3.4a6 6 0 0 1-6 6h-.7a5.5 5.5 0 0 1-4.3-2.1l-3-3.9a1.6 1.6 0 0 1 2.4-2.1L9 14.5"/></symbol>
+    <symbol id="i-apps" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-kbdown" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="10.5" rx="2.5"/><path d="M6.5 8h.01M10 8h.01M13.5 8h.01M17 8h.01M8.5 11h7M9 18l3 2.5 3-2.5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></symbol>
+    <symbol id="i-mission" viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="6" rx="1.5"/><rect x="13" y="4" width="8" height="6" rx="1.5"/><rect x="6.5" y="13.5" width="11" height="7" rx="1.5"/></symbol>
+    <symbol id="i-switch" viewBox="0 0 24 24"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/></symbol>
+    <symbol id="i-closewin" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.500 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/></symbol>
+    <symbol id="i-paste" viewBox="0 0 24 24"><path d="M9 4.500H7A2.500 2.500 0 0 0 4.500 7v11A2.500 2.500 0 0 0 7 20.500h10a2.500 2.500 0 0 0 2.500-2.500V7A2.500 2.500 0 0 0 17 4.500h-2"/><rect x="9" y="3" width="6" height="3.500" rx="1.200"/><path d="M8.500 12h7M8.500 16h5"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5L4 9l4 4"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+    <symbol id="i-selectall" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><rect x="8" y="8" width="8" height="8" rx="1.500"/></symbol>
+    <symbol id="i-display" viewBox="0 0 24 24"><rect x="3" y="4.500" width="18" height="12" rx="2.500"/><path d="M9 20h6M12 16.500V20"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 15.500H3z"/><path d="M12 10v4.500M12 17h.010"/></symbol>
+    <!-- chat -->
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5.5 4.5h13A2.5 2.5 0 0 1 21 7v8a2.5 2.5 0 0 1-2.5 2.5H12l-4.5 3.500v-3.500h-2A2.5 2.5 0 0 1 3 15V7a2.5 2.5 0 0 1 2.5-2.500z"/><path d="M8 9.500h8M8 13h5"/></symbol>
+    <symbol id="i-newchat" viewBox="0 0 24 24"><path d="M12 4.500H6.500A2.500 2.500 0 0 0 4 7v10.500A2.500 2.500 0 0 0 6.500 20H17a2.500 2.500 0 0 0 2.500-2.500V12"/><path d="M17.800 3.700a1.900 1.900 0 0 1 2.700 2.700L12.500 14.400l-3.500.800.800-3.500z"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5.500M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M8 10l4 4 4-4"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v13.500M6 13l6 6 6-6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.500l7 2.500v5.500c0 4.300-2.900 7.600-7 9-4.100-1.400-7-4.700-7-9V6z"/><path d="M12 9v4M12 16h.010"/></symbol>
+    <symbol id="i-question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M9.700 9.700a2.400 2.400 0 1 1 3.400 2.200c-.700.400-1.100.900-1.100 1.700M12 16.500h.010"/></symbol>
+    <!-- voice -->
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.500 21h7"/></symbol>
+    <symbol id="i-say" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500l4.500 3.700V5.800L7.500 9.500z"/><path d="M15.500 9.200a4 4 0 0 1 0 5.600M18.200 6.500a7.800 7.800 0 0 1 0 11"/></symbol>
+    <symbol id="i-say-off" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500l4.500 3.700V5.800L7.500 9.500z"/><path d="M16 9.500l5 5M21 9.500l-5 5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8.500 5.500v13l10-6.500z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.500 6v12M15.500 6v12" stroke-width="2.600"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M7 14.500l5-5 5 5"/></symbol>
+    <symbol id="i-grow" viewBox="0 0 24 24"><rect x="3.500" y="4.500" width="17" height="15" rx="3"/><path d="M8.500 11l3.500 3.500 3.500-3.500"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c2.500 2.700 2.500 14.300 0 17M12 3.500c-2.500 2.700-2.500 14.300 0 17"/></symbol>
+    <!-- what Claude did, one per protocol tool name -->
+    <symbol id="t-screenshot" viewBox="0 0 24 24"><path d="M4 8.500A2.500 2.500 0 0 1 6.500 6h1.200l1.300-2h6l1.300 2h1.200A2.500 2.500 0 0 1 20 8.500v8a2.500 2.500 0 0 1-2.500 2.500h-11A2.500 2.500 0 0 1 4 16.500z"/><circle cx="12" cy="12.500" r="3.200"/></symbol>
+    <symbol id="t-click" viewBox="0 0 24 24"><path d="M9 9l10 4-4.300 1.700L13 19z"/><path d="M5 5l2 2M9.500 3.500v2.300M3.500 9.500h2.300"/></symbol>
+    <symbol id="t-move" viewBox="0 0 24 24"><path d="M6 4l12.500 5-5.300 2.200L11 16.500z"/></symbol>
+    <symbol id="t-drag" viewBox="0 0 24 24"><path d="M4 12h12M12 7l5 5-5 5"/><path d="M20 6v12"/></symbol>
+    <symbol id="t-scroll" viewBox="0 0 24 24"><rect x="7.500" y="3" width="9" height="18" rx="4.500"/><path d="M12 7v3"/></symbol>
+    <symbol id="t-type" viewBox="0 0 24 24"><path d="M5 6.500h14M12 6.500V18M9 18h6"/></symbol>
+    <symbol id="t-key" viewBox="0 0 24 24"><rect x="4" y="5.500" width="16" height="13" rx="3"/><path d="M9 14.500l3-5 3 5"/></symbol>
+    <symbol id="t-open" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4.500"/><path d="M9.500 14.500l5-5M10.500 9.500h4v4"/></symbol>
+    <symbol id="t-apps" viewBox="0 0 24 24"><rect x="3.500" y="3.500" width="7" height="7" rx="2"/><rect x="13.500" y="3.500" width="7" height="7" rx="2"/><rect x="3.500" y="13.500" width="7" height="7" rx="2"/><rect x="13.500" y="13.500" width="7" height="7" rx="2"/></symbol>
+    <symbol id="t-wait" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/></symbol>
+    <symbol id="t-display" viewBox="0 0 24 24"><rect x="3" y="4.500" width="18" height="12" rx="2.500"/><path d="M9 20h6M12 16.500V20"/></symbol>
+    <symbol id="t-bash" viewBox="0 0 24 24"><rect x="3" y="4.500" width="18" height="15" rx="3"/><path d="M7 9.500l3 2.500-3 2.500M12.500 15h4"/></symbol>
+    <symbol id="t-read" viewBox="0 0 24 24"><path d="M7 3.500h7l4 4v11A2 2 0 0 1 16 20.500H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z"/><path d="M14 3.500V8h4M8.500 12.500h7M8.500 16h5"/></symbol>
+    <symbol id="t-web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c2.500 2.700 2.500 14.300 0 17M12 3.500c-2.500 2.700-2.500 14.300 0 17"/></symbol>
+    <symbol id="t-other" viewBox="0 0 24 24"><path d="M12 4l1.800 5.200L19 11l-5.200 1.800L12 18l-1.800-5.200L5 11l5.200-1.800z"/></symbol>
+  </defs>
+</svg>
+
+<div id="app">
+
+  <!-- Pairing -->
+  <section id="pair" class="screen" hidden>
+    <div class="pair-card">
+      <img class="pair-icon" src="icon-192.png" alt="" width="84" height="84">
+      <h1>Pair with your Mac</h1>
+      <p class="pair-lead">On the Mac, click the Telehand icon in the menu bar, choose Pair a phone, and type the 6-digit code it shows.</p>
+      <label class="code" for="code-input" aria-label="Pairing code">
+        <input id="code-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" enterkeyhint="go" aria-label="6-digit pairing code">
+        <span class="code-boxes" aria-hidden="true"><i></i><i></i><i></i><b></b><i></i><i></i><i></i></span>
+      </label>
+      <p id="pair-msg" class="pair-msg" role="status"></p>
+      <button id="pair-go" class="btn primary" disabled>Pair</button>
+    </div>
+  </section>
+
+  <!-- Main -->
+  <section id="main" class="screen" hidden>
+    <div id="stage">
+      <canvas id="screen" width="1512" height="982"></canvas>
+      <div id="ring" aria-hidden="true"></div>
+      <div id="ripple" aria-hidden="true"></div>
+      <div id="placeholder">
+        <div class="spinner"></div>
+        <p id="ph-text">Connecting…</p>
+      </div>
+      <div id="banners" data-ui></div>
+      <button id="zoompill" data-ui hidden aria-label="Reset zoom">1.0×</button>
+      <div id="toast" role="status" hidden></div>
+      <!-- Watching Claude work from the chat: where the Mac pointer is, and a line saying what Claude is doing now -->
+      <div id="wring" aria-hidden="true"></div>
+      <div id="cap" hidden role="status" aria-live="off">
+        <span id="cap-icon" aria-hidden="true"></span>
+        <span id="cap-text"></span>
+        <span class="cap-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      </div>
+      <button id="stage-open" data-ui hidden aria-label="Open the Mac screen"><svg class="so-go"><use href="#i-expand"/></svg><span class="so-play" aria-hidden="true"><svg><use href="#i-play"/></svg></span></button>
+      <button id="stage-pause" data-ui hidden aria-label="Pause the live picture"><svg><use href="#i-pause"/></svg></button>
+      <button id="stage-small" data-ui hidden aria-label="Make the picture small"><svg><use href="#i-up"/></svg></button>
+    </div>
+
+    <!-- Shown beside the small live picture while the chat is open (portrait) -->
+    <div id="chat-top" hidden>
+      <button id="ct-open" type="button" aria-label="Open the Mac screen">
+        <span class="ct-text">
+          <b id="ct-name">Mac</b>
+          <span id="ct-sub">Live picture. Tap to take over.</span>
+        </span>
+      </button>
+      <button class="say-toggle ct-go" type="button" role="switch" aria-checked="false" aria-label="Read Claude's replies aloud"><svg><use href="#i-say-off"/></svg></button>
+      <button id="ct-big" class="ct-go" type="button" aria-label="Show the Mac large"><svg><use href="#i-grow"/></svg></button>
+    </div>
+
+    <!-- Chat with Claude, which works the Mac -->
+    <section id="chat" hidden aria-label="Chat with Claude">
+      <button id="say-float" class="say-toggle" type="button" role="switch" aria-checked="false" aria-label="Read Claude's replies aloud"><svg><use href="#i-say-off"/></svg></button>
+      <div id="chat-list" role="log">
+        <div id="chat-empty">
+          <div class="ce-mark"><svg><use href="#t-other"/></svg></div>
+          <h2>Tell Claude what to do</h2>
+          <p>Speak or type. Claude works your Mac for you: it looks at the screen, opens apps, clicks and types. You can watch it in the picture above and take over at any time.</p>
+          <div id="chat-examples"></div>
+        </div>
+      </div>
+      <div id="chat-foot">
+        <button id="chat-jump" type="button" hidden><svg><use href="#i-down"/></svg><span>New messages</span></button>
+        <div id="chat-toast" role="status" hidden></div>
+        <div id="chat-status" hidden>
+          <span class="cs-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <svg class="cs-icon" aria-hidden="true"><use href="#i-warn"/></svg>
+          <span id="cs-text" role="status"></span>
+          <button id="cs-act" type="button"></button>
+        </div>
+        <!-- "Send as soon as I stop talking": a short countdown the person can call back -->
+        <div id="auto-send" hidden>
+          <span id="auto-send-text" role="status">Sending in 3…</span>
+          <button id="auto-send-cancel" type="button">Cancel</button>
+          <i id="auto-send-bar" aria-hidden="true"></i>
+        </div>
+        <div id="chat-form">
+          <textarea id="chat-input" rows="1" placeholder="Tell Claude what to do" enterkeyhint="enter" autocapitalize="sentences" aria-label="Message to Claude"></textarea>
+          <button id="chat-mic" type="button" class="main" aria-label="Speak your instruction"><svg><use href="#i-mic"/></svg></button>
+          <button id="chat-send" type="button" aria-label="Send" hidden><svg><use href="#i-send"/></svg></button>
+        </div>
+        <!-- Recording a spoken instruction: replaces the input row while it runs -->
+        <div id="rec" hidden>
+          <button id="rec-cancel" type="button" aria-label="Cancel recording"><svg><use href="#i-close"/></svg></button>
+          <div class="rec-mid" role="status" aria-live="off">
+            <span class="rec-dot" aria-hidden="true"></span>
+            <span id="rec-time">0:00</span>
+            <span id="rec-wave" aria-hidden="true"></span>
+          </div>
+          <button id="rec-lang" type="button" aria-label="Language you are speaking"><svg><use href="#i-globe"/></svg><span>English</span></button>
+          <button id="rec-done" type="button" aria-label="Stop and use this recording"><svg><use href="#i-stop"/></svg></button>
+        </div>
+        <!-- Waiting for the Mac to turn the recording into text -->
+        <div id="voice-wait" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="voice-wait-text" role="status">Turning your voice into text…</span>
+          <button id="voice-wait-cancel" type="button">Cancel</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="keyrow" hidden>
+      <button id="kb-hide" class="key icon" aria-label="Hide keyboard"><svg><use href="#i-kbdown"/></svg></button>
+      <div id="keys"></div>
+    </div>
+
+    <nav id="bar">
+      <div id="status" class="status off" aria-live="polite"><span class="dot"></span><span id="lat">offline</span></div>
+      <button id="b-chat" class="tab" aria-label="Chat with Claude"><svg><use href="#i-chat"/></svg><span>Chat</span><i id="view-badge" hidden></i></button>
+      <button id="b-screen" class="tab" aria-label="Show the Mac screen"><svg><use href="#i-display"/></svg><span>Screen</span></button>
+      <button id="b-new" class="tab" aria-label="New chat" hidden><svg><use href="#i-newchat"/></svg><span>New chat</span></button>
+      <button id="b-kb" class="tab" aria-label="Keyboard"><svg><use href="#i-keyboard"/></svg><span>Keys</span></button>
+      <button id="b-mode" class="tab" aria-label="Pointer mode"><svg><use id="mode-icon" href="#i-trackpad"/></svg><span id="mode-label">Trackpad</span></button>
+      <button id="b-apps" class="tab" aria-label="Apps"><svg><use href="#i-apps"/></svg><span>Apps</span></button>
+      <button id="b-more" class="tab" aria-label="More"><svg><use href="#i-more"/></svg><span>More</span></button>
+    </nav>
+  </section>
+
+  <textarea id="kb" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="enter" aria-label="Mac keyboard input" tabindex="-1"></textarea>
+
+  <div id="backdrop" hidden></div>
+
+  <!-- Apps sheet -->
+  <section id="sheet-apps" class="sheet" aria-hidden="true">
+    <div class="grab" data-close></div>
+    <header><h2>Apps</h2><button class="x" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
+    <div class="sheet-body">
+      <div class="quick" id="quick"></div>
+      <h3>Open on the Mac</h3>
+      <div class="apps" id="apps"><p class="muted">Loading…</p></div>
+    </div>
+  </section>
+
+  <!-- New chat confirm -->
+  <section id="sheet-new" class="sheet" aria-hidden="true">
+    <div class="grab" data-close></div>
+    <header><h2>Start a new chat?</h2><button class="x" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
+    <div class="sheet-body">
+      <p class="muted" id="new-note">Claude will forget this conversation and start fresh. Nothing on the Mac is changed.</p>
+      <div class="row confirm-row">
+        <button class="btn" type="button" data-close>Keep this chat</button>
+        <button class="btn primary" type="button" id="new-go">New chat</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- More sheet -->
+  <section id="sheet-more" class="sheet" aria-hidden="true">
+    <div class="grab" data-close></div>
+    <header><h2 id="mac-name">Mac</h2><button class="x" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
+    <div class="sheet-body">
+      <p class="muted" id="mac-info"></p>
+
+      <div id="claude-block" hidden>
+        <h3>Claude</h3>
+        <div class="seg tall" id="seg-model"></div>
+        <p class="hint seg-label">Thinking</p>
+        <div class="seg" id="seg-effort"></div>
+        <p class="hint">Applies from your next instruction. Faster models finish sooner but make more mistakes on hard screens.</p>
+        <p class="hint" id="claude-auth" hidden></p>
+      </div>
+
+      <h3>Voice</h3>
+      <div class="card switches">
+        <button class="switch-row" id="sw-read" type="button" role="switch" aria-checked="false">
+          <span class="sr-text"><b>Read Claude's replies aloud</b><small>Speaks each new reply as it arrives.</small></span>
+          <span class="switch" aria-hidden="true"></span>
+        </button>
+        <button class="switch-row" id="sw-autosend" type="button" role="switch" aria-checked="false">
+          <span class="sr-text"><b>Send as soon as I stop talking</b><small>Off: your words go into the box first, so you can check them.</small></span>
+          <span class="switch" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div id="lang-block">
+        <p class="hint lang-hint">Language you speak</p>
+        <div class="seg wrap" id="seg-lang"></div>
+        <p class="hint" id="voice-note" hidden></p>
+      </div>
+
+      <h3>Watching</h3>
+      <div class="card switches">
+        <button class="switch-row" id="sw-watch" type="button" role="switch" aria-checked="true">
+          <span class="sr-text"><b>Show the Mac large while Claude works</b><small>The live picture grows when Claude starts and shrinks again when it is done.</small></span>
+          <span class="switch" aria-hidden="true"></span>
+        </button>
+      </div>
+      <p class="hint seg-label">Live picture in Chat</p>
+      <div class="list choice" id="live-mode">
+        <button type="button" data-v="work"><span><b>While Claude works</b><small>Stops by itself afterwards, so the Mac's connection stays free.</small></span></button>
+        <button type="button" data-v="tap"><span><b>Only when I tap</b><small>Never starts by itself.</small></span></button>
+        <button type="button" data-v="always"><span><b>Always</b><small>Live the whole time Chat is open. Uses the most data.</small></span></button>
+      </div>
+
+      <h3>Picture</h3>
+      <div class="seg" id="seg-quality">
+        <button data-v="fast">Fast</button>
+        <button data-v="sharp">Sharp</button>
+      </div>
+      <p class="hint" id="quality-hint">Fast uses less data. Sharp sends every pixel, best for small text.</p>
+      <div class="card switches" id="soft-block">
+        <button class="switch-row" id="sw-soft" type="button" role="switch" aria-checked="false">
+          <span class="sr-text"><b>Fix wrong colours</b><small>Turn on if the live picture flickers or shows green and pink patches. Uses a little more battery.</small></span>
+          <span class="switch" aria-hidden="true"></span>
+        </button>
+      </div>
+
+      <h3>Pointer</h3>
+      <div class="seg" id="seg-mode">
+        <button data-v="trackpad">Trackpad</button>
+        <button data-v="touch">Touch</button>
+      </div>
+      <p class="hint" id="mode-hint"></p>
+
+      <div id="display-block" hidden>
+        <h3>Display</h3>
+        <div class="list" id="displays"></div>
+      </div>
+
+      <h3>Clipboard</h3>
+      <div class="card">
+        <textarea id="clip-out" rows="2" placeholder="Text to put on the Mac clipboard" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+        <div class="row">
+          <button class="btn" id="clip-paste">Paste from phone</button>
+          <button class="btn primary" id="clip-send">Send to Mac</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row">
+          <button class="btn" id="clip-get">Get Mac clipboard</button>
+          <button class="btn" id="clip-copy" hidden>Copy</button>
+        </div>
+        <textarea id="clip-in" rows="3" readonly hidden></textarea>
+      </div>
+
+      <details class="help">
+        <summary>Gestures</summary>
+        <div class="help-grid">
+          <div><b>Trackpad</b>
+            <p>Drag: move the pointer</p><p>Tap: click</p><p>Two-finger tap: right click</p>
+            <p>Two-finger drag: scroll</p><p>Double tap, hold, then drag: drag</p><p>Pinch: zoom</p></div>
+          <div><b>Touch</b>
+            <p>Tap: click there</p><p>Double tap: double click</p><p>Long press: right click</p>
+            <p>Long press, then drag: drag</p><p>Drag: move the zoomed view</p><p>Two-finger drag: scroll</p><p>Pinch: zoom</p></div>
+        </div>
+      </details>
+
+      <button class="btn danger wide" id="forget">Forget this Mac</button>
+    </div>
+  </section>
+
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

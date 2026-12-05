@@ -1,0 +1,6 @@
+# Words and names the Mac should recognise when you speak. One per line.
+# Copy this file to ~/Library/Application Support/Telehand/vocabulary.txt and edit it.
+# Names of the apps that are open on the Mac are added automatically.
+pull request
+merge request
+Kubernetes

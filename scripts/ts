@@ -1,0 +1,12 @@
+#!/bin/bash
+# The `tailscale` command, pointed at the daemon that scripts/login-items.sh --with-tailscale runs
+# under your own account. If you use the regular Tailscale app instead, use plain `tailscale`.
+#
+#   scripts/ts up                 sign this Mac in
+#   scripts/ts serve --bg 8377    give the helper a private https address
+#   scripts/ts serve status       show that address
+set -euo pipefail
+source "$(dirname "$0")/config.sh"
+TS="$(command -v tailscale || true)"
+[ -n "$TS" ] || { echo "tailscale was not found. Install it with: brew install tailscale"; exit 1; }
+exec "$TS" --socket="$SUPPORT/tailscale/tailscaled.sock" "$@"

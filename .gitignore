@@ -1,0 +1,25 @@
+# Build output
+build/
+
+# Dependencies (run `bun install` in agent/)
+node_modules/
+
+# macOS
+.DS_Store
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# Never commit these: they are created on your own Mac and are personal to it
+scripts/config.local.sh
+signing-password
+*.keychain-db
+*.p12
+*.pem
+phones.json
+chat.json
+ai-settings.json
+vocabulary.txt
+*.log
