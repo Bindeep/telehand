@@ -48,9 +48,11 @@ How it can be switched off, and by whom:
 - **From a phone.** The Mac accepts it only when it can confirm the request came from another
   device. Over Wi-Fi that is the sender's address. Through Tailscale it is the sender Tailscale
   names, and that is believed only when the connection was made by Tailscale's own program: an app
-  part carrying Tailscale's signature, or a daemon the installer saw when `install.sh` last ran,
-  either installed or running at that moment (their identities are kept with the seal; a
-  look-alike in the same place does not pass, and neither does a build with no code signature).
+  part carrying Tailscale's signature, or a daemon that `install.sh` accepted: one installed in
+  the usual Homebrew, MacPorts or system folders, or running from there. The installer shows
+  which, and asks before accepting one that was not there at the last install. Their identities
+  are kept with the seal; a look-alike in the same place does not pass, and neither does a build
+  with no code signature.
 - **At the Mac**, with **Ask before commands and file changes** in the menu bar menu. It only
   obeys the Mac's real mouse, trackpad or keyboard.
 - A page in a browser on the Mac itself can do neither. If the Mac cannot confirm that a request

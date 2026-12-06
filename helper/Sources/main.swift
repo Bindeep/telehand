@@ -132,7 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // A phone that comes in through a Tailscale daemon the installer never saw can only
                 // watch and chat. Say so here, where the reason is easy to find.
                 let pinned = Seal.pinnedTailscaled()
-                let unknown = Seal.tailscaledNow().filter { !pinned.contains($0) }
+                let unknown = Seal.tailscaledNow().filter { !pinned.contains($0.id) }
                 if !unknown.isEmpty {
                     log("the Tailscale daemon on this Mac is not the one \(Identity.name) was installed with (was Tailscale updated?). Phones coming through it can only watch and chat until ./install.sh is run again")
                 }
@@ -548,6 +548,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 // Nothing else happens in this mode: no window, no network, no second copy.
 if CommandLine.arguments.contains("--digest") {
     print(Seal.line())
+    exit(0)
+}
+// And for the Tailscale programs it would trust, one per line: "<identity> <where it is>".
+if CommandLine.arguments.contains("--tailscale-programs") {
+    for t in Seal.tailscaledNow() { print("\(t.id) \(t.path)") }
     exit(0)
 }
 

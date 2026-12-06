@@ -320,10 +320,12 @@ A restart ends a task Claude is in the middle of, so update when it is idle. The
 survives a restart.
 
 After updating Tailscale itself (for example with `brew upgrade tailscale`), run `./install.sh`
-once more, before the next restart. The installer remembers exactly which Tailscale programs it
-saw, the one installed and the one running; a different one is not trusted to say who is
-connecting. If you skip this, the phone drops to watching and chatting the next time Tailscale
-restarts, and that cannot be put right from the phone.
+once more in a Terminal window, before the next restart. The installer remembers exactly which
+Tailscale programs it trusts. It shows a program that was not there at the last install and asks
+whether to trust it; answer `y` if you have just updated Tailscale. Run without a Terminal window
+it cannot ask, and leaves the new program untrusted. A program that is not trusted cannot say who
+is connecting, so the phone drops to watching and chatting the next time Tailscale restarts, and
+that cannot be put right from the phone.
 
 Always update with `install.sh`, never by copying files into
 `~/Library/Application Support/Telehand` by hand. Each run seals the files again; files changed any

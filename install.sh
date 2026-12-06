@@ -47,6 +47,36 @@ seal_files() {
   w="$(field "$line" web)"; a="$(field "$line" agent)"; t="$(field "$line" tailscaled)"
   case "$parts" in *" web "*) ;; *) w="$(field "$old" web)" ;; esac
   case "$parts" in *" agent "*) ;; *) a="$(field "$old" agent)" ;; esac
+  # Which Tailscale program may say who is connecting. It is shown, because it is trusted on its
+  # word. One that was not there at the last install is only accepted when you say so: that is
+  # expected after Tailscale was updated, and not otherwise.
+  local told wanted="" id where yn kept atterminal=no
+  kept="$(field "$old" tailscaled)"
+  if [ -t 0 ] && [ -r /dev/tty ]; then atterminal=yes; fi   # asked before the loop below takes over the input
+  told="$("$bin" --tailscale-programs 2>/dev/null || true)"
+  if [ -n "$told" ]; then
+    while read -r id where; do
+      [ -n "$id" ] || continue
+      case ",$kept," in
+        *",$id,"*) wanted="$wanted,$id" ;;
+        *)
+          if [ -z "$old" ]; then
+            echo "trusting Tailscale at: $where"
+            wanted="$wanted,$id"
+          elif [ "$atterminal" = yes ]; then
+            echo "A Tailscale program that was not there at the last install: $where"
+            read -r -p "Trust it to say which device is connecting? Expected after updating Tailscale. [y/N] " yn < /dev/tty || yn=""
+            case "$yn" in y|Y|yes|YES) wanted="$wanted,$id" ;; *) echo "not trusted. Phones coming through it can only watch and chat." ;; esac
+          else
+            echo "note: a Tailscale program that was not there at the last install was NOT trusted: $where"
+            echo "      Run ./install.sh in a Terminal window to be asked about it. Until then, phones coming through it can only watch and chat."
+          fi ;;
+      esac
+    done <<TELL
+$told
+TELL
+  fi
+  t="${wanted#,}"
   new="web=$w;agent=$a;tailscaled=$t"
   printf 'add-generic-password -U -s "%s" -a "seal" -l "%s file seal" -w "%s"\n' "$SEAL_SERVICE" "$APP_NAME" "$new" | security -i >/dev/null 2>&1 || true
   if [ "$(security find-generic-password -s "$SEAL_SERVICE" -a seal -w 2>/dev/null || true)" != "$new" ]; then

@@ -131,28 +131,37 @@ enum Seal {
         return unique.map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Every open-source Tailscale daemon this Mac has right now: the ones installed where Homebrew
-    /// and others put them, and any that is running. Both matter: after Tailscale is updated, the
-    /// daemon that is running is still the old one until it is restarted.
-    static func tailscaledNow() -> [String] {
-        var ids: [String] = []
-        var places = ["/opt/homebrew/bin/tailscaled", "/usr/local/bin/tailscaled", "/opt/local/bin/tailscaled"]
-        for dir in (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":") { places.append("\(dir)/tailscaled") }
-        for p in places {
+    /// The folders an open-source Tailscale daemon is installed into: Homebrew (both kinds of Mac),
+    /// MacPorts, and the system's own. A program named tailscaled anywhere else is not considered.
+    private static let tailscalePlaces = ["/opt/homebrew/", "/usr/local/", "/opt/local/", "/usr/bin/", "/usr/sbin/"]
+
+    /// Every open-source Tailscale daemon this Mac has right now, with where it is: the ones
+    /// installed in the usual places, and any that is running from one of those places. Both
+    /// matter: after Tailscale is updated, the daemon that is running is still the old one until it
+    /// is restarted. A program that only calls itself tailscaled, somewhere else, is left out.
+    static func tailscaledNow() -> [(id: String, path: String)] {
+        var found: [(id: String, path: String)] = []
+        func add(_ id: String?, _ path: String) {
+            guard let id, !found.contains(where: { $0.id == id }) else { return }
+            found.append((id, path))
+        }
+        for p in ["/opt/homebrew/bin/tailscaled", "/usr/local/bin/tailscaled", "/opt/local/bin/tailscaled"] {
             let real = (p as NSString).resolvingSymlinksInPath
-            if FileManager.default.isExecutableFile(atPath: real), let id = codeIdentity(ofFile: real), !ids.contains(id) { ids.append(id) }
+            if FileManager.default.isExecutableFile(atPath: real) { add(codeIdentity(ofFile: real), real) }
         }
         let need = proc_listallpids(nil, 0)
         if need > 0 {
             var pids = [pid_t](repeating: 0, count: Int(need) + 64)
             let n = proc_listallpids(&pids, Int32(MemoryLayout<pid_t>.size * pids.count))
             for pid in pids.prefix(max(0, Int(n))) where pid > 0 {
-                var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
-                guard proc_pidpath(pid, &path, UInt32(path.count)) > 0, (String(cString: path) as NSString).lastPathComponent == "tailscaled" else { continue }
-                if let id = codeIdentity(ofProcess: pid), !ids.contains(id) { ids.append(id) }
+                var buf = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+                guard proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 else { continue }
+                let real = (String(cString: buf) as NSString).resolvingSymlinksInPath
+                guard (real as NSString).lastPathComponent == "tailscaled", tailscalePlaces.contains(where: { real.hasPrefix($0) }) else { continue }
+                add(codeIdentity(ofProcess: pid), real + " (running)")
             }
         }
-        return ids
+        return found
     }
 
     private enum Stored { case values([String: String]), missing, unreadable }
@@ -240,6 +249,6 @@ enum Seal {
 
     /// The line install.sh stores: both fingerprints of the files as they are right now.
     static func line(under base: URL = Identity.supportDir) -> String {
-        "web=\(digest(.web, under: base));agent=\(digest(.agent, under: base));tailscaled=\(tailscaledNow().joined(separator: ","))"
+        "web=\(digest(.web, under: base));agent=\(digest(.agent, under: base));tailscaled=\(tailscaledNow().map(\.id).joined(separator: ","))"
     }
 }
