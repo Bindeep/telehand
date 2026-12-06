@@ -49,6 +49,8 @@ final class StopPanel: NSObject {
             r = CGRect(x: f.minX, y: primary.frame.maxY - f.maxY, width: f.width, height: f.height)
         }
         StopPanel.lock.lock(); StopPanel.covered = r; StopPanel.lock.unlock()
+        // In a test copy, say where the button is, so a test can compare it with what the system reports.
+        if Hub.trustsLocalPages, let r { log("the Stop button covers \(Int(r.minX)) \(Int(r.minY)) \(Int(r.width)) \(Int(r.height))") }
     }
 
     /// The same as pressing the button: used by the menu too.

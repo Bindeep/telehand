@@ -13,6 +13,7 @@
     <key>LSUIElement</key><true/>
     <key>HelperPort</key><integer>8377</integer>
     <key>NSHighResolutionCapable</key><true/>
+    <key>SealsFiles</key><true/>
     <key>NSSpeechRecognitionUsageDescription</key><string>Telehand turns the instructions you speak on your phone into text for Claude. The audio stays on this Mac.</string>
 </dict>
 </plist>

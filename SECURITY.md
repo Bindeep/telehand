@@ -47,8 +47,10 @@ How it can be switched off, and by whom:
 
 - **From a phone.** The Mac accepts it only when it can confirm the request came from another
   device. Over Wi-Fi that is the sender's address. Through Tailscale it is the sender Tailscale
-  names, and that is believed only when the connection was made by Tailscale's own program (the
-  daemon in a system or Homebrew folder, or an app part carrying Tailscale's signature).
+  names, and that is believed only when the connection was made by Tailscale's own program: an app
+  part carrying Tailscale's signature, or a daemon the installer saw when `install.sh` last ran,
+  either installed or running at that moment (their identities are kept with the seal; a
+  look-alike in the same place does not pass, and neither does a build with no code signature).
 - **At the Mac**, with **Ask before commands and file changes** in the menu bar menu. It only
   obeys the Mac's real mouse, trackpad or keyboard.
 - A page in a browser on the Mac itself can do neither. If the Mac cannot confirm that a request
@@ -118,14 +120,30 @@ Be clear-eyed about these.
   text written to look like instructions. Claude is told that only you give instructions, and the
   approval step limits the damage, but treat this as a real risk. Do not point it at content you
   do not trust while it has access to things that matter.
-- **Telehand's own files are ordinary files.** The phone page, the agent's code and the list of
-  paired phones sit in `~/Library/Application Support/Telehand`. The "Refused" row above stops
-  Claude's file tools from changing them, and commands that name them ask even when asking is off.
-  But nothing stops Claude from changing them through an ordinary app, for example by dragging a
-  file over one in Finder or editing one in a text editor, and nothing checks them before they are
-  used. A changed phone page or agent could then do anything, including tap Allow for itself. This
-  is the weakest point of the design and is not fixed. Watching what Claude does, and stopping it
-  when it opens Finder or an editor for no reason, is the guard today.
+- **The phone page and the agent are sealed, and the seal has limits.** The phone page, the
+  agent's code and `agent.json` sit in `~/Library/Application Support/Telehand`, an ordinary folder.
+  Claude's file tools are refused there, but a file could still be changed through an ordinary app,
+  for example by dragging one over another in Finder or editing one in a text editor. So
+  `install.sh` takes a fingerprint of those files and keeps it in your keychain, and the helper
+  compares before it serves the page, before it starts the agent, and at each new instruction. If a
+  file was changed, added or removed (Finder's own `.DS_Store` files aside), the page is held back
+  and Claude is not started, with a message to run `./install.sh` again. The seal stops a changed
+  file from being used. It is not a wall, and it is only as strong as the rule that commands need
+  your Allow:
+  - **Whatever can run a command can seal again.** The seal is written by `install.sh`, so
+    anything that manages to run a program as you can replace both the files and the seal. With
+    asking switched off, that is any command.
+  - **Opening things is not gated.** Claude can open files and apps the way you do, with a
+    double-click or a shortcut. Opening a script or an app runs it, and no Allow is asked. This is
+    the widest gap in the design. Do not let Claude work through content you do not trust.
+  - **The copy you install from is not sealed.** `./install.sh` installs whatever is in your
+    checkout of this repository. If that could have been changed, get a fresh copy first.
+  - **Not covered:** the helper app itself (macOS ties its permissions to its signature, so a
+    replaced app can no longer see the screen or click), the login item, the programs the agent is
+    run with (Bun, Claude Code), the list of paired phones, the chat and the settings.
+  - **The login item is a plain file.** The switches meant for testing (`--print-code`, `--web`,
+    `--port`) are ignored by the copy the login item starts, so editing that file cannot turn the
+    guards off that way. It could still be edited to start some other program at login.
 - **The terminal guard works by app name.** A terminal inside another app, such as an editor's
   built-in terminal, is not recognised, so Claude could type commands there without a card.
 - **Screenshots go to the model provider.** For Claude to see the screen, pictures of it are sent

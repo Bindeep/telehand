@@ -1,0 +1,6 @@
+{
+  // This file is here on purpose and must stay. Bun obeys the nearest tsconfig.json it finds, looking
+  // upward from the agent's folder. Without one here, a tsconfig.json placed in a folder above could
+  // point the agent's imports at other files. This one is part of the sealed files.
+  "compilerOptions": {}
+}

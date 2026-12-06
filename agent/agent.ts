@@ -29,11 +29,13 @@ const SHOT_QUALITY = Number(process.env.TELEHAND_SHOT_QUALITY || 0.6);
 // for access to Music, Photos, Documents and so on, so it gets an empty scratch folder instead.
 const WORKDIR = process.env.TELEHAND_WORKDIR || join(process.env.TELEHAND_SUPPORT || join(homedir(), "Library/Application Support/Telehand"), "workspace");
 mkdirSync(WORKDIR, { recursive: true });
-// The scratch folder is its own empty git repository. Without that, git looks upward for a
-// repository, and when the home folder is one, Claude Code's "git status" walks all of it.
-if (!existsSync(join(WORKDIR, ".git"))) {
-  try { execFileSync("/usr/bin/git", ["init", "-q"], { cwd: WORKDIR, stdio: "ignore" }); } catch { /* git missing: carry on */ }
-}
+// The scratch folder must not count as part of a git repository: Claude Code runs "git status"
+// where it starts, and when the home folder is a repository that would walk all of it. It used to
+// be made a repository of its own, but a repository carries settings that can run a program
+// (a file-watcher, a filter) every time git looks at it, with no approval. So it is no repository
+// at all now, and git is told not to look in the folders above it (see GIT_CEILING_DIRECTORIES
+// where Claude is started).
+try { rmSync(join(WORKDIR, ".git"), { recursive: true, force: true }); } catch { /* not there */ }
 
 const log = (...a: unknown[]) => console.error("[agent]", ...a);
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -679,6 +681,13 @@ class Chat {
     if (apiKey) env.ANTHROPIC_API_KEY = apiKey; // only the stored key, and only when one was stored on purpose
     // Commands Claude runs do not get to see the sign-in.
     env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB = "1";
+    // git, wherever it is run from here: never look for a repository above the scratch folder, and
+    // never start the "file-watcher" program a git settings file can name. Claude Code runs git by
+    // itself, unasked, so neither may depend on a settings file someone could have edited.
+    env.GIT_CEILING_DIRECTORIES = [SUPPORT_DIR, env.GIT_CEILING_DIRECTORIES].filter(Boolean).join(":");
+    env.GIT_CONFIG_COUNT = "1";
+    env.GIT_CONFIG_KEY_0 = "core.fsmonitor";
+    env.GIT_CONFIG_VALUE_0 = "false";
 
     log("starting a session; model", model, "effort", effort, "sign-in", this.auth);
     this.q = query({

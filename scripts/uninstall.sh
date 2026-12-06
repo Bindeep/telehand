@@ -38,6 +38,10 @@ scripts/setup-signing.sh --remove >/dev/null
 while security find-generic-password -s "$KEY_SERVICE" >/dev/null 2>&1; do
   security delete-generic-password -s "$KEY_SERVICE" >/dev/null 2>&1 || break
 done
+# The fingerprint of the installed files.
+while security find-generic-password -s "$SEAL_SERVICE" >/dev/null 2>&1; do
+  security delete-generic-password -s "$SEAL_SERVICE" >/dev/null 2>&1 || break
+done
 # The helper's own remembered choices, such as "allow phones on the same Wi-Fi". Left behind, a
 # later install would start with that choice already made.
 defaults delete "$BUNDLE_ID" >/dev/null 2>&1 || true

@@ -183,6 +183,15 @@ final class AgentBridge {
             guard let text = (msg["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty, text.count <= 8000 else { return }
             let recap = makeRecap()   // before this instruction is added to the log
             emit(["k": "user", "text": text])
+            // An agent that is already running was checked when it started, but it can still load
+            // more of its files later. If any were changed since, it is ended and not used.
+            if let p = process, p.isRunning, let why = Seal.problem(.agent) {
+                log("the running agent was ended: \(why)")
+                emit(["k": "error", "text": why])
+                emit(["k": "state", "state": "idle"])
+                AgentBridge.end(p.processIdentifier)
+                return
+            }
             guard ensureRunning() else { return }
             Power.wakeDisplay()
             write(["op": "user", "text": text, "recap": recap])
@@ -280,6 +289,21 @@ final class AgentBridge {
         requestStop()
     }
 
+    /// Ends the agent for good, together with what it started: Claude Code, and any command that is
+    /// still running under it. Ending only the agent would leave those behind, still working.
+    static func end(_ pid: pid_t) {
+        var all: [pid_t] = []
+        func gather(_ parent: pid_t, _ depth: Int) {
+            guard depth < 12 else { return }
+            var kids = [pid_t](repeating: 0, count: 1024)
+            let n = proc_listchildpids(parent, &kids, Int32(MemoryLayout<pid_t>.size * kids.count))
+            for k in kids.prefix(max(0, Int(n))) where k > 0 && !all.contains(k) { all.append(k); gather(k, depth + 1) }
+        }
+        gather(pid, 0)
+        kill(pid, SIGKILL)
+        for k in all { kill(k, SIGKILL) }
+    }
+
     /// How many tasks have ended. Lets a delayed check tell "still the same task" from "a later one".
     private var tasksEnded = 0
 
@@ -294,6 +318,8 @@ final class AgentBridge {
             guard let self, self.tasksEnded == task, self.state != "idle", let p = self.process, p === stuck, p.isRunning else { return }
             log("the agent did not stop in time; ending it")
             p.terminate()
+            // An agent that is frozen does not even hear that. Two seconds later it is ended for good.
+            netQ.asyncAfter(deadline: .now() + 2) { if p.isRunning { AgentBridge.end(p.processIdentifier) } }
         }
     }
 
@@ -343,6 +369,13 @@ final class AgentBridge {
 
     private func ensureRunning() -> Bool {
         if let p = process, p.isRunning { return true }
+        // The agent's own files decide what Claude may do. If they are not as installed, it does not start.
+        if let why = Seal.problem(.agent) {
+            log("the agent was not started: \(why)")
+            emit(["k": "error", "text": why])
+            emit(["k": "state", "state": "idle"])
+            return false
+        }
         guard let cfg = loadConfig() else {
             emit(["k": "error", "text": "The AI part of \(Identity.name) is not installed on this Mac."])
             emit(["k": "state", "state": "idle"])

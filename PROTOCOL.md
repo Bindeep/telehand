@@ -154,9 +154,11 @@ upload is left free for Claude.
 
 ### A page on the Mac itself
 
-- Mac to page: `{"t":"local"}`, once, right after `hello`, when the page is open in a browser on the
-  Mac itself. From such a page the Mac ignores the input messages (`move`, `moveBy`, `down`, `up`,
+- Mac to page: `{"t":"local","why":"directly from this Mac"}`, once, right after `hello`, when the
+  Mac takes the page to be open in a browser on the Mac itself. `why` says in words how the
+  request came in; the page shows it. From such a page the Mac ignores the input messages (`move`, `moveBy`, `down`, `up`,
   `click`, `scroll`, `text`, `key`, `mod`), `activate`, `clipSet`, an `answer` with `"allow":true`,
   and `"approve":"auto"`. Everything else works, so it can watch, chat, answer questions and Deny.
-  A helper started with `--print-code` (a test copy) does not send it and ignores nothing.
+  A helper started by hand with `--print-code` (a test copy) does not send it and ignores nothing.
+  The copy the login item starts never honours `--print-code`, `--web` or `--port`.
   - `config` events are settings, not chat: they are not part of `aiHistory.events`.

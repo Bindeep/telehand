@@ -38,6 +38,11 @@ enum Identity {
         return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
     }
 
+    /// True for the copy that the login item started. The switches meant for testing and for
+    /// working on the phone page (--print-code, --web, --port) are ignored there: the login item is
+    /// a plain file, and whoever edited it must not be able to turn the guards off that way.
+    static let startedAtLogin = ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == bundleID
+
     /// ~/Library/Logs/<name><suffix>.log
     static func logFile(_ suffix: String = "") -> URL {
         FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs/\(name)\(suffix).log")

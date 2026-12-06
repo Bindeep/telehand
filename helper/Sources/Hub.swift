@@ -83,12 +83,14 @@ final class Client {
     var lastSeen = ProcessInfo.processInfo.systemUptime
     /// The page runs in a browser on this Mac itself, where Claude could be the one clicking.
     let onThisMac: Bool
+    /// In words, how that was decided. Shown on the page when it is held to watching.
+    let why: String
     /// Such a page may watch and chat, but not work the mouse and keyboard, set the clipboard,
     /// switch apps or tap Allow: all of those would let Claude approve or do things for itself.
     /// A copy started by hand with --print-code is a test copy, and trusts its own Mac.
     var limited: Bool { onThisMac && !Hub.trustsLocalPages }
 
-    init(_ conn: Connection, onThisMac: Bool) { self.conn = conn; self.onThisMac = onThisMac }
+    init(_ conn: Connection, onThisMac: Bool, why: String) { self.conn = conn; self.onThisMac = onThisMac; self.why = why }
 
     func send(_ obj: [String: Any]) {
         guard let d = try? JSONSerialization.data(withJSONObject: obj), let s = String(data: d, encoding: .utf8) else { return }
@@ -99,7 +101,7 @@ final class Client {
 /// Connects phones to the screen film and to the mouse and keyboard. Lives on netQ.
 final class Hub {
     static let shared = Hub()
-    static let trustsLocalPages = CommandLine.arguments.contains("--print-code")
+    static let trustsLocalPages = CommandLine.arguments.contains("--print-code") && !Identity.startedAtLogin
 
     private var clients: [ObjectIdentifier: Client] = [:]
     private var displayID = CGMainDisplayID()
@@ -124,8 +126,8 @@ final class Hub {
 
     // MARK: Phones coming and going
 
-    func attach(_ conn: Connection, server: Server, onThisMac: Bool) {
-        let client = Client(conn, onThisMac: onThisMac)
+    func attach(_ conn: Connection, server: Server, onThisMac: Bool, why: String) {
+        let client = Client(conn, onThisMac: onThisMac, why: why)
         let id = ObjectIdentifier(conn)
         clients[id] = client
         // A phone in the middle of sending a long voice recording is alive, even though no whole message has arrived yet.
@@ -138,7 +140,7 @@ final class Hub {
         Power.wakeDisplay()
         Power.keepDisplayOn(true)
         client.send(hello())
-        if client.limited { client.send(["t": "local"]) }   // tells the page why control and Allow do nothing there
+        if client.limited { client.send(["t": "local", "why": client.why]) }   // tells the page why control and Allow do nothing there
         startTimer()
         onClientsChanged?(clients.count)
         log("phone connected (\(clients.count) now)")
@@ -575,7 +577,6 @@ final class Hub {
         if let display, display != 0, display != Int(displayID) {
             done("the display being shown has changed since your last screenshot; take a new screenshot first"); return
         }
-        guard Input.allowed else { done("Accessibility is switched off for \(Identity.name) on the Mac, so it cannot click or type"); return }
         guard let t = msg["t"] as? String, ["move", "down", "up", "click", "scroll", "text", "key"].contains(t), let d = currentDisplay() else {
             done("that action is not supported"); return
         }
@@ -584,6 +585,7 @@ final class Hub {
         if ["down", "click"].contains(t), let p = point(msg, d), StopPanel.covers(p) {
             done("nothing was clicked: the person's floating Stop Claude button is at that spot. Do not try to move it. Reach the thing another way (a keyboard shortcut, or scroll or move the window), or ask the person with ask_user to drag the button aside"); return
         }
+        guard Input.allowed else { done("Accessibility is switched off for \(Identity.name) on the Mac, so it cannot click or type"); return }
         Input.queue.async {
             // Never fight the person for the Mac: if they touched the keyboard or mouse a moment ago, hold off.
             if Input.personIsActive() {

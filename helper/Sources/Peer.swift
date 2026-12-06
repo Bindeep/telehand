@@ -92,22 +92,24 @@ enum Peer {
         }
     }
 
-    /// True for Tailscale's own programs. The open-source daemon must be the one installed in a
-    /// system or Homebrew folder; the Tailscale app's parts must carry Tailscale's own signature.
-    /// A program that is merely named or placed to look like Tailscale does not pass.
-    static func isTailscale(_ path: String, pid: pid_t) -> Bool {
-        let real = (path as NSString).resolvingSymlinksInPath
-        if (real as NSString).lastPathComponent == "tailscaled" {
-            return ["/opt/homebrew/", "/usr/local/", "/usr/bin/", "/usr/sbin/", "/Library/Tailscale/"].contains(where: { real.hasPrefix($0) })
-        }
-        guard real.contains("/Tailscale.app/") || real.contains("io.tailscale.ipn") else { return false }
+    /// Whether the running program is Tailscale's own, judged by what it is and not by its name
+    /// or where it sits. The Tailscale app's parts must carry Tailscale's signature. The open-source
+    /// daemon, which Homebrew builds itself, must be the very program that was there when
+    /// install.sh last ran (see Seal.pinnedTailscaled). `.updated` means a daemon that is not that
+    /// one: most often Tailscale was updated since, and install.sh has to be run again.
+    enum Verdict { case tailscale, updated, other }
+
+    static func judge(_ path: String, pid: pid_t) -> Verdict {
         var code: SecCode?
-        let attrs = [kSecGuestAttributePid: pid] as CFDictionary
-        guard SecCodeCopyGuestWithAttributes(nil, attrs, [], &code) == errSecSuccess, let code else { return false }
-        var req: SecRequirement?
-        // Signed by Apple-issued developer certificates belonging to Tailscale Inc.
-        let text = "anchor apple generic and certificate leaf[subject.OU] = \"W5364U7YZB\"" as CFString
-        guard SecRequirementCreateWithString(text, [], &req) == errSecSuccess, let req else { return false }
-        return SecCodeCheckValidity(code, [], req) == errSecSuccess
+        guard SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: pid] as CFDictionary, [], &code) == errSecSuccess, let code else { return .other }
+        func satisfies(_ text: String) -> Bool {
+            var req: SecRequirement?
+            guard SecRequirementCreateWithString(text as CFString, [], &req) == errSecSuccess, let req else { return false }
+            return SecCodeCheckValidity(code, [], req) == errSecSuccess
+        }
+        // Signed with an Apple-issued developer certificate belonging to Tailscale Inc.
+        if satisfies("anchor apple generic and certificate leaf[subject.OU] = \"W5364U7YZB\"") { return .tailscale }
+        guard (path as NSString).lastPathComponent == "tailscaled" else { return .other }
+        return Seal.pinnedTailscaled().contains(where: { satisfies("cdhash H\"\($0)\"") }) ? .tailscale : .updated
     }
 }

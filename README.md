@@ -73,8 +73,9 @@ are real, but they are not complete:
 
 - Clicking and typing in ordinary apps is **not** gated. Claude is instructed to ask before
   sending messages, deleting or paying, but that is an instruction, not a lock.
-- Telehand's own files are ordinary files that Claude could change through Finder or a text
-  editor. Nothing checks them before they are used.
+- The phone page and the agent are sealed: if either is changed after installing, the helper
+  notices and refuses to use it. Nothing else is, and Claude can open files and apps, which runs
+  them, without asking.
 - Text on the screen (a web page, an email) can try to steer the model.
 - Screenshots of your Mac are sent to Anthropic during a task; that is how the model sees.
 

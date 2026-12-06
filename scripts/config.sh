@@ -55,6 +55,8 @@ PWFILE="$SUPPORT/signing-password"
 
 # Where an Anthropic API key is kept in the keychain, if you store one (scripts/set-api-key.sh).
 KEY_SERVICE="$BUNDLE_ID.anthropic-api-key"
+# Where the fingerprint of the installed files is kept (install.sh writes it, the helper checks it).
+SEAL_SERVICE="$BUNDLE_ID.files"
 
 AGENTS_DIR="$HOME/Library/LaunchAgents"
 HELPER_LABEL="$BUNDLE_ID"                 # the helper finds its own login item by this name

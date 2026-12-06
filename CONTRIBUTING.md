@@ -32,6 +32,11 @@ Thanks for wanting to help. This is a small project, so the process is light.
   `localhost` counts as one. Start the emulator with `-gpu host`; with software graphics the page
   is drawn with ghost copies of its text. The emulator's own video decoder also garbles every
   second frame, so switch on **More → Picture → Fix wrong colours** there.
+- The installed phone page and agent are sealed (see SECURITY.md): the helper stops using them if
+  a file is changed in place. Change the files in this repository and run `./install.sh --web` or
+  `./install.sh --agent`, which seals them again. To work on the page against a real helper
+  without reinstalling each time, start a test copy with `--web <folder>`; a page served that way
+  is not checked.
 - The helper builds with `./build.sh` and installs with `./install.sh`. To try a change without
   touching the copy you use every day, install a separate test copy; see "A second copy, for
   testing" at the end of [docs/INSTALL.md](docs/INSTALL.md).

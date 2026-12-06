@@ -414,6 +414,7 @@
       case 'clip': showMacClip(m.s || ''); break;
       case 'local': // this page is open in a browser on the Mac itself: it may watch and chat, nothing more
         state.localPage = true;
+        state.localWhy = typeof m.why === 'string' ? m.why.slice(0, 300) : '';
         renderBanners();
         break;
       case 'perm':
@@ -452,7 +453,14 @@
     };
     if (!state.perm.screen) add('<b>Screen Recording is off.</b> On the Mac open System Settings, Privacy &amp; Security, Screen Recording and switch on Telehand.');
     if (!state.perm.input) add('<b>Accessibility is off, so taps and typing do nothing.</b> On the Mac open System Settings, Privacy &amp; Security, Accessibility and switch on Telehand.');
-    if (state.localPage) add('<b>This page is open on the Mac itself.</b> You can watch and chat here. Tapping Allow, and working the mouse and keyboard, need a phone.');
+    if (state.localPage) {
+      // Either this really is a browser on the Mac, or the Mac could not confirm that it is a phone.
+      const d = document.createElement('div');
+      d.className = 'banner';
+      d.innerHTML = icon('warn') + '<div><b>The Mac is treating this page as open on the Mac itself.</b> You can watch and chat here. Tapping Allow, and working the mouse and keyboard, need a phone. <span></span></div>';
+      if (state.localWhy) d.querySelector('span').textContent = 'How it came in: ' + state.localWhy + '.';
+      banners.appendChild(d);
+    }
   }
 
   // ====================================================================

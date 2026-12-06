@@ -89,8 +89,13 @@ built build/Telehand.app
 phone app files updated
 Claude agent files updated
 installed ~/Applications/Telehand.app
+files sealed
 next: scripts/login-items.sh install   (starts it now and at every login)
 ```
+
+`files sealed` means the installer took a fingerprint of the phone page and the agent and put it
+in your keychain. The helper compares against it, and refuses to use those files if they were
+changed afterwards.
 
 If step 3 was skipped, the second line says `signed ad-hoc` instead. That is fine.
 
@@ -314,6 +319,16 @@ git pull
 A restart ends a task Claude is in the middle of, so update when it is idle. The chat itself
 survives a restart.
 
+After updating Tailscale itself (for example with `brew upgrade tailscale`), run `./install.sh`
+once more, before the next restart. The installer remembers exactly which Tailscale programs it
+saw, the one installed and the one running; a different one is not trusted to say who is
+connecting. If you skip this, the phone drops to watching and chatting the next time Tailscale
+restarts, and that cannot be put right from the phone.
+
+Always update with `install.sh`, never by copying files into
+`~/Library/Application Support/Telehand` by hand. Each run seals the files again; files changed any
+other way no longer match the seal, and the helper stops using them.
+
 ## Removing it
 
 ```
@@ -347,6 +362,10 @@ the phone.
 | "Claude is not signed in on the Mac" | Run `claude` in Terminal on the Mac and sign in, or store an API key with `scripts/set-api-key.sh`. |
 | "The API key stored for Telehand was not accepted" | The key is wrong or was revoked. Run `scripts/set-api-key.sh` with a working key, or `scripts/set-api-key.sh --remove` to use the Claude Code sign-in. |
 | "…signed in with an API key, not a Claude account" | Claude Code itself is set up with a key. Telehand does not borrow it. Store a key for Telehand on purpose with `scripts/set-api-key.sh`. |
+| The phone shows "Telehand is not safe to use right now", or Claude answers "Telehand's own files on the Mac were changed since they were installed" | A file of the phone page or the agent no longer matches what was installed. If you changed it yourself, or updated by hand, run `./install.sh` again. If you did not, something else changed it: run `./install.sh` again, use **Forget this Mac** on each phone and pair again. |
+| The phone shows "The Mac is treating this page as open on the Mac itself", and tapping or Allow does nothing | The Mac could not confirm that the request came from another device; the line under the message says how it came in. If Tailscale was updated, run `./install.sh` again. If Tailscale runs as the system rather than as you, the Mac cannot look at it at all: use Wi-Fi mode, or run the open-source daemon under your own account (step 6, option B). |
+| "Telehand's files on the Mac have no seal yet" | The files were installed by an older version, or one part was never installed. Run `./install.sh` once. |
+| "Telehand could not read its seal from the keychain" | The Mac's keychain is locked. Unlock the Mac (log in at it) and try again. |
 | "…no credit left, or is on hold" | The API account behind the key needs credit or attention in the Anthropic Console. |
 | "…would not hand it over" or "could not check the Mac's keychain" | The Mac's keychain is locked or slow to answer. Unlock the Mac and try again. Telehand stops rather than switch sign-ins by itself. |
 | "…Claude Code did not use it" | Run `scripts/set-api-key.sh` again. If it keeps happening, check `claude --version` and update Claude Code. |

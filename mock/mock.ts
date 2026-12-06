@@ -11,6 +11,7 @@
 // Claude settings: "config" in aiHistory and as events; /_ai?noconfig=1 leaves it out, like an older helper.
 // /_ai?auth=api-key or =claude sets which sign-in it reports; =none reports neither.
 // /_ai?local=1 makes it refuse to switch approvals off, as the real helper does for a page open on the Mac itself.
+// /_drive, /_drive.js, /_report: run a test script inside the page on a device that has no console (see below).
 // Staying paired: pairing sets a cookie; /api/check and /ws accept it without a token; /api/forget clears it.
 import { readdirSync, readFileSync, existsSync } from "fs";
 import { join, normalize, extname } from "path";
@@ -113,6 +114,7 @@ const aiQueue: string[] = [];
 const aiWaiting = new Map<string, (a: any) => void>();
 const aiCursor = { x: 0.5, y: 0.5 };
 // Claude settings (PROTOCOL.md): which model and how hard it thinks. /_ai?noconfig=1 behaves like an older helper.
+let driveScript = "", driveReports: string[] = []; // see /_drive below
 let aiLocal = false; // /_ai?local=1: behave as if the page were open on the Mac itself
 const aiConfig = {
   model: "claude-opus-5-5", effort: "medium", approve: "ask", // "auto": approvals switched off, nothing waits for Allow
@@ -400,6 +402,13 @@ Bun.serve<Sock, {}>({
       return json(perm);
     }
     if (p === "/_kick") { for (const ws of [...sockets]) ws.close(); return json({ kicked: true }); }
+    // Driving the page on a real phone or a simulator, where there is no console to type into:
+    // POST a script to /_drive, open the page as /?drive=1 and it runs that script after loading;
+    // the script reports with POST /_report, and GET /_report reads back what it said.
+    if (p === "/_drive" && req.method === "POST") { driveScript = await req.text(); driveReports = []; return json({ ok: true, bytes: driveScript.length }); }
+    if (p === "/_drive.js") return new Response(driveScript, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" } });
+    if (p === "/_report" && req.method === "POST") { driveReports.push(await req.text()); return json({ ok: true }); }
+    if (p === "/_report") return json(driveReports);
     if (p === "/_ai") {
       const q = url.searchParams;
       if (q.has("speed")) aiSpeed = Number(q.get("speed")) || 1;
@@ -418,6 +427,10 @@ Bun.serve<Sock, {}>({
     if (rel.includes("..")) return new Response("no", { status: 400 });
     const file = join(WEB, rel);
     if (!existsSync(file)) return new Response("not found", { status: 404 });
+    if (rel === "/index.html" && url.searchParams.has("drive")) { // the page, plus the test script from /_drive
+      const html = readFileSync(file, "utf8").replace("</body>", '<script src="/_drive.js"></script></body>');
+      return new Response(html, { headers: { "Content-Type": TYPES[".html"], "Cache-Control": "no-store" } });
+    }
     return new Response(readFileSync(file), { headers: { "Content-Type": TYPES[extname(file)] || "application/octet-stream", "Cache-Control": "no-cache" } });
   },
   websocket: {

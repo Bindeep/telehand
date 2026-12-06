@@ -68,6 +68,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let server = Server()
     private var auth: Auth!
     private var webDir: URL!
+    /// False when the page comes from a folder given with --web, for working on it: that is not sealed.
+    private var webIsSealed = true
     private var port = defaultPort
 
     private var lanOn: Bool {
@@ -76,9 +78,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        if let p = argValue("--port"), let n = UInt16(p) { port = n }
-        if let w = argValue("--web") {
+        if !Identity.startedAtLogin, let p = argValue("--port"), let n = UInt16(p) { port = n }
+        if !Identity.startedAtLogin, let w = argValue("--web") {
             webDir = URL(fileURLWithPath: w, isDirectory: true)
+            webIsSealed = false
         } else {
             // The phone app's files live outside the app bundle, so updating them never touches the
             // helper's signature (and so never resets its macOS permissions).
@@ -110,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         netQ.async {
             self.auth = Auth()
             // --print-code is for testing: it opens pairing at launch and writes the code to the log.
-            let testing = CommandLine.arguments.contains("--print-code")
+            let testing = CommandLine.arguments.contains("--print-code") && !Identity.startedAtLogin
             self.auth.onChange = {
                 Status.shared.code = self.auth.code
                 Status.shared.paired = self.auth.phoneCount
@@ -122,6 +125,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Status.shared.paired = self.auth.phoneCount
             Status.shared.pairingUntil = self.auth.openUntil
             _ = AgentBridge.shared   // so that the menu knows from the start whether approvals are off
+            // Reading every file of the agent takes a second or two. Done now, in the background,
+            // the first instruction does not have to wait for it.
+            DispatchQueue.global(qos: .utility).async {
+                if let why = Seal.problem(.agent) { log("check of the agent's files: \(why)") }
+                // A phone that comes in through a Tailscale daemon the installer never saw can only
+                // watch and chat. Say so here, where the reason is easy to find.
+                let pinned = Seal.pinnedTailscaled()
+                let unknown = Seal.tailscaledNow().filter { !pinned.contains($0) }
+                if !unknown.isEmpty {
+                    log("the Tailscale daemon on this Mac is not the one \(Identity.name) was installed with (was Tailscale updated?). Phones coming through it can only watch and chat until ./install.sh is run again")
+                }
+            }
             Peer.refreshTailnet()
             Hub.shared.onClientsChanged = { n in
                 Status.shared.phones = n
@@ -175,7 +190,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let port = conn.peerPort, let program = Peer.program(connectingFrom: port, to: self.port) else {
             return (true, "it names another sender, but the program that connected could not be looked at")
         }
-        guard Peer.isTailscale(program.path, pid: program.pid) else {
+        switch Peer.judge(program.path, pid: program.pid) {
+        case .tailscale: break
+        case .updated:
+            return (true, "through a Tailscale program that is not the one \(Identity.name) was installed with. If Tailscale was updated, run ./install.sh on the Mac again")
+        case .other:
             return (true, "it names another sender, but came from \((program.path as NSString).lastPathComponent), not from Tailscale")
         }
         let sender = last.trimmingCharacters(in: .whitespaces)
@@ -298,7 +317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if conn.upgradeToWebSocket(req) {
                 log(from.onThisMac ? "a page on this Mac itself connected: \(from.why). It may watch and chat only"
                                    : "a phone connected: \(from.why)")
-                Hub.shared.attach(conn, server: server, onThisMac: from.onThisMac)
+                Hub.shared.attach(conn, server: server, onThisMac: from.onThisMac, why: from.why)
             }
 
         case ("GET", _), ("HEAD", _):
@@ -315,6 +334,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let parts = rel.split(separator: "/", omittingEmptySubsequences: false)
         guard !parts.contains(where: { $0 == ".." || $0 == "." || $0.isEmpty || $0.hasPrefix(".") }) else {
             conn.respond(status: 404, body: Data("not found".utf8)); return
+        }
+        // A changed page could do anything in the person's name, so it is not served at all.
+        if webIsSealed, let why = Seal.problem(.web) {
+            log("the phone page was not served: \(why)")
+            let page = "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>\(Identity.name)</title>"
+                + "<body style=\"font:17px/1.45 -apple-system,system-ui,sans-serif;background:#0a0b0e;color:#eef1f6;padding:32px 22px\">"
+                + "<h1 style=\"font-size:20px\">\(Identity.name) is not safe to use right now</h1><p>\(why)</p>"
+                + "<p style=\"color:#9aa3b2\">Nothing was changed by this message. The page is held back so that a changed copy cannot act in your name.</p>"
+            conn.respond(status: rel.hasSuffix(".html") ? 200 : 503, type: "text/html; charset=utf-8", body: Data(page.utf8))
+            return
         }
         let file = webDir.appendingPathComponent(rel)
         guard let data = try? Data(contentsOf: file) else {
@@ -515,9 +544,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
+// install.sh asks for the fingerprint of the installed files, to keep it as their seal (see Seal).
+// Nothing else happens in this mode: no window, no network, no second copy.
+if CommandLine.arguments.contains("--digest") {
+    print(Seal.line())
+    exit(0)
+}
+
 // Only one copy runs. The copy started at login is the one that stays; any other copy just asks
 // it to show its window and quits.
-let startedAtLogin = ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == Identity.bundleID
+let startedAtLogin = Identity.startedAtLogin
 let otherCopies = NSRunningApplication.runningApplications(withBundleIdentifier: Identity.bundleID)
     .filter { $0.processIdentifier != getpid() }
 // A copy started with its own --port is a deliberate second copy (used for testing) and is left alone.
