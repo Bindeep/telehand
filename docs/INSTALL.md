@@ -108,7 +108,27 @@ What went where:
 
 ### Choose how Claude signs in
 
-Skip this if you only want direct control. Otherwise pick one:
+Skip this if you only want direct control. Otherwise pick one of the two.
+
+**Your Claude subscription.** Telehand can use the sign-in Claude Code already has on this Mac, so
+tasks count against your Claude plan and nothing is billed per use. Run:
+
+```
+scripts/use-subscription.sh
+```
+
+If Claude Code is signed in with your Claude account, you should see:
+
+```
+Telehand runs Claude on your Claude subscription (max), through Claude Code's sign-in on this Mac.
+Nothing else to set up; it applies from your next instruction. To use an API key instead: scripts/set-api-key.sh
+```
+
+The word in brackets is your plan. If Claude Code is not signed in, the script offers to sign in
+and opens a browser window. If an API key is stored for Telehand, it offers to remove it, because a
+stored key is used instead of the subscription. Read
+[How Claude signs in](../README.md#how-claude-signs-in) first: Anthropic's terms have something to
+say about this route.
 
 **An Anthropic API key.** Usage is billed to your API account. Make a key in the
 [Anthropic Console](https://console.anthropic.com/settings/keys), then:
@@ -126,13 +146,8 @@ Usage is billed to that API account. To go back: scripts/set-api-key.sh --remove
 
 The key is kept in your macOS login keychain, not in a file.
 
-**The Claude Code sign-in on this Mac.** Run `claude` once in Terminal and sign in. Telehand uses
-that sign-in whenever no API key is stored. Read
-[How Claude signs in](../README.md#how-claude-signs-in) first: Anthropic's terms have something to
-say about this route.
-
-You can change your mind at any time. `scripts/set-api-key.sh --status` says which one is in use,
-and the change applies from your next instruction.
+You can change your mind at any time. `scripts/use-subscription.sh --status` says which one is in
+use, and a change applies from your next instruction.
 
 ## 5. Start it and give it permission
 
@@ -361,7 +376,7 @@ the phone.
 | The microphone button is greyed out | Speech Recognition is off for Telehand, or English dictation has not been downloaded (System Settings → Keyboard → Dictation). |
 | Both permissions reset after every update | The app is signed ad-hoc. Run `scripts/setup-signing.sh`, then `./install.sh`, and grant them once more. |
 | `./install.sh` stops with "the saved password does not open the signing keychain" | The signing identity from step 3 cannot be used. Nothing was installed. Start over with `scripts/setup-signing.sh --remove && scripts/setup-signing.sh`, run `./install.sh`, and grant the two permissions once more. |
-| "Claude is not signed in on the Mac" | Run `claude` in Terminal on the Mac and sign in, or store an API key with `scripts/set-api-key.sh`. |
+| "Claude is not signed in on the Mac" | Run `scripts/use-subscription.sh` on the Mac to sign in with your Claude subscription, or store an API key with `scripts/set-api-key.sh`. |
 | "The API key stored for Telehand was not accepted" | The key is wrong or was revoked. Run `scripts/set-api-key.sh` with a working key, or `scripts/set-api-key.sh --remove` to use the Claude Code sign-in. |
 | "…signed in with an API key, not a Claude account" | Claude Code itself is set up with a key. Telehand does not borrow it. Store a key for Telehand on purpose with `scripts/set-api-key.sh`. |
 | The phone shows "Telehand is not safe to use right now", or Claude answers "Telehand's own files on the Mac were changed since they were installed" | A file of the phone page or the agent no longer matches what was installed. If you changed it yourself, or updated by hand, run `./install.sh` again. If you did not, something else changed it: run `./install.sh` again, use **Forget this Mac** on each phone and pair again. |

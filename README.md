@@ -87,8 +87,8 @@ are real, but they are not complete:
 - A phone: an iPhone or iPad with Safari, or an Android phone with Chrome
 - A free [Tailscale](https://tailscale.com) account
 - [Bun](https://bun.sh)
-- For the AI chat: [Claude Code](https://claude.com/claude-code) 2.1.248 or newer on the Mac, plus either an
-  Anthropic API key or a Claude Code sign-in (see [How Claude signs in](#how-claude-signs-in)).
+- For the AI chat: [Claude Code](https://claude.com/claude-code) 2.1.248 or newer on the Mac, plus either
+  your Claude subscription or an Anthropic API key (see [How Claude signs in](#how-claude-signs-in)).
   Without it, direct control still works.
 
 ## Install
@@ -101,7 +101,7 @@ cd telehand
 (cd agent && bun install)        # downloads the Claude Agent SDK, about 450 MB
 scripts/setup-signing.sh         # optional: keeps macOS permissions across updates
 ./install.sh                     # builds and installs the helper, about 10 seconds
-scripts/set-api-key.sh           # optional: run Claude on an Anthropic API key
+scripts/use-subscription.sh      # AI chat on your Claude subscription (or scripts/set-api-key.sh for an API key)
 scripts/login-items.sh install   # starts it now and at every login
 tailscale serve --bg 8377        # gives it a private https address
 tailscale serve status           # shows that address
@@ -173,24 +173,30 @@ The AI chat runs the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sd
 your own Mac. Nothing is routed through anyone else's server. You choose one of two sign-ins, on
 the Mac:
 
-| | API key | Claude Code sign-in |
+| | Your Claude subscription | API key |
 | --- | --- | --- |
-| Set up | `scripts/set-api-key.sh`, then paste the key | Run `claude` once in Terminal and sign in |
-| Who pays | Your Anthropic API account, per use | The account Claude Code is signed in to |
-| Where it is kept | Your macOS keychain | Claude Code's own storage; Telehand does not read it |
-| Used when | A key is stored | No key is stored |
+| Set up | `scripts/use-subscription.sh` | `scripts/set-api-key.sh`, then paste the key |
+| Who pays | Your Claude plan (Pro, Max and so on), within its limits | Your Anthropic API account, per use |
+| Where it is kept | Claude Code's own sign-in on the Mac; Telehand does not read or copy it | Your macOS keychain |
+| Used when | No key is stored | A key is stored |
 
-**API key.** This is the sign-in Anthropic's documentation describes for tools built on the Agent
-SDK, so it is the one to use if you are unsure. Keys are made in the
-[Anthropic Console](https://console.anthropic.com/settings/keys). `scripts/set-api-key.sh --remove`
-deletes the stored key, and `--status` says which sign-in is in use.
+**Your Claude subscription.** If Claude Code on the Mac is already signed in with your Claude
+account, there is nothing to set up: Telehand uses that sign-in. `scripts/use-subscription.sh`
+checks it for you. It says whether Claude Code is signed in and with what, offers to sign in if it
+is not, and offers to remove a stored API key, which would otherwise be used instead.
+`scripts/use-subscription.sh --status` only reports and changes nothing.
 
-**Claude Code sign-in.** Read Anthropic's terms before relying on this one. Their documentation
+Read Anthropic's terms before relying on this one. Their documentation
 says: "Unless previously approved, Anthropic does not allow third party developers to offer
 claude.ai login or rate limits for their products, including agents built on the Claude Agent
 SDK." See the [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview) and
 [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance). Whether running this
 on your own Mac with your own sign-in fits your plan's terms is for you to decide.
+
+**API key.** This is the sign-in Anthropic's documentation describes for tools built on the Agent
+SDK, so it is the one to use if you are unsure. Keys are made in the
+[Anthropic Console](https://console.anthropic.com/settings/keys). `scripts/set-api-key.sh --remove`
+deletes the stored key, and `--status` says which sign-in is in use.
 
 Telehand never moves from one sign-in to the other by itself. If a key is stored, only that key
 is used; if it is rejected, the task stops and the phone says so. The phone shows which sign-in is
